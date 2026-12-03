@@ -52,6 +52,7 @@ method, path, and JSON body without sending a mutation.`,
 	cmd.AddCommand(newTransactionStateCmd("ignore", orgreports.TransactionStateIgnore))
 	cmd.AddCommand(newTransactionStateCmd("unignore", orgreports.TransactionStateUnignore))
 	cmd.AddCommand(newGetOrgTransactionCmd())
+	cmd.AddCommand(newTransactionHistoryCmd())
 	cmd.AddCommand(newSearchOrgTransactionsCmd())
 	cmd.AddCommand(newCountOrgTransactionsCmd())
 	cmd.AddCommand(newDuplicateTransactionsCmd())

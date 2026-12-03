@@ -40,3 +40,15 @@ type BatchError = operation.BatchError
 // organization lacks parallel rule processing. Hosted adapters may publish it
 // verbatim; it names the standard rules run as the alternative.
 const BulkRulesNotEnabledDetail = orgreports.BulkRulesNotEnabledDetail
+
+// TransactionHistoryNotFoundDetail is the static APIError detail (status 404)
+// the SDK returns when transaction history finds no events for the transaction.
+// Hosted adapters may publish it verbatim.
+const TransactionHistoryNotFoundDetail = orgreports.TransactionHistoryNotFoundDetail
+
+// TransactionHistoryNotEventSourcedDetail is the static APIError detail
+// (status 400) the SDK returns when transaction history is refused with
+// not_es_enabled, that is when the organization is not on event sourcing.
+// Hosted adapters may publish it verbatim; it names transaction get
+// --accounting-details as the alternative.
+const TransactionHistoryNotEventSourcedDetail = orgreports.TransactionHistoryNotEventSourcedDetail

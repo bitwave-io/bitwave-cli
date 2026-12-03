@@ -275,6 +275,29 @@ has an `accountingConnectionId` where required. The server remains authoritative
 for transaction-specific line, amount, wallet, exchange-rate, category, and
 contact validation.
 
+## Transaction history (who categorized it, and why)
+
+To explain an existing categorization, or any other change, read the
+transaction's event history:
+
+```bash
+bitwave --quiet transaction history TXN_ID --org ORG_ID --json
+bitwave --quiet transaction history TXN_ID --org ORG_ID --page-token 12 --json
+```
+
+This is read-only and calls
+`GET /v3/orgs/{orgId}/transactions/{transactionId}/events?limit=&pageToken=`.
+The server's page is printed unchanged: `items`, newest first, each with
+`version`, `type`, `timestamp`, optional `actorPrincipalId`/`actorName`,
+`summary` and the full event in `data`, plus `nextPageToken` while older
+events remain. `--limit` defaults to 20 (maximum 100). In `TxnCategorized`
+events, `data.categorizationMethod` is `manual`, `inferred`, `rule`, `system`,
+`ops` or `unknown`, and `data.categorizeByRuleId` can be passed to
+`bitwave rule get`.
+
+Only organizations on event sourcing have history: others are refused with
+HTTP 400 (`not_es_enabled`). A transaction without events answers HTTP 404.
+
 ## Invoice and bill categorization
 
 Do not guess or hand-author Bitwave's `invoice-v2` JSON for the common case.

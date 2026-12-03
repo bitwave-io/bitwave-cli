@@ -99,6 +99,9 @@ func TestAdaptersPreserveSafeLocalValidationErrors(t *testing.T) {
 		message   string
 	}{
 		{"bitwave_transaction_get", `{"arguments":[" \t"]}`, []string{"transaction", "get", " \t"}, "transaction ID is required"},
+		{"bitwave_transaction_history", `{"arguments":[" \t"]}`, []string{"transaction", "history", " \t"}, "transaction ID is required"},
+		{"bitwave_transaction_history", `{"arguments":["txn-1"],"limit":0}`, []string{"transaction", "history", "txn-1", "--limit", "0"}, "--limit must be between 1 and 100"},
+		{"bitwave_transaction_history", `{"arguments":["txn-1"],"limit":101}`, []string{"transaction", "history", "txn-1", "--limit", "101"}, "--limit must be between 1 and 100"},
 		{"bitwave_transaction_search", `{"limit":101}`, []string{"transaction", "search", "--limit", "101"}, "--limit must be between 1 and 100"},
 		{"bitwave_transaction_search", `{"from":"2024-01-01"}`, []string{"transaction", "search", "--from", "2024-01-01"}, "--from and --to must be supplied together"},
 		{"bitwave_transaction_search", `{"sort-direction":"https://private.invalid/?token=secret"}`, []string{"transaction", "search", "--sort-direction", "https://private.invalid/?token=secret"}, "--sort-direction must be asc or desc"},
