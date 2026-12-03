@@ -23,6 +23,10 @@ func withFeature(operation adminOperation, flag string) adminOperation {
 	operation.FeatureFlag = flag
 	return operation
 }
+func withOpResult(operation adminOperation, result adminOpResult) adminOperation {
+	operation.OpResult = result
+	return operation
+}
 func withService(operation adminOperation, service string) adminOperation {
 	operation.Service = service
 	return operation
@@ -114,7 +118,13 @@ func adminOperations() []adminOperation {
 		withInput(adminGraphQLOperation("users", "user-invite", "invite", "Invite a standard organization user", gqlInviteUser)),
 		withInput(adminRESTOperation("users", "user-provision-saml", "provision-saml", "Provision a SAML user without an invitation", http.MethodPost, "/v2/orgs/{org}/users/provision-saml")),
 		withInput(adminGraphQLOperation("users", "user-update", "update USER_ID", "Update a user's organization role and asserted identity", gqlUpdateOrgUser, "userId")),
-		adminGraphQLOperation("users", "user-remove", "remove USER_ID", "Revoke a user's organization access", gqlRemoveOrgUser, "userId"),
+		withOpResult(
+			withNotes(
+				adminGraphQLOperation("users", "user-remove", "remove USER_ID", "Revoke a user's organization access", gqlRemoveOrgUser, "userId"),
+				"Reports success only when Bitwave answers success: true. A refusal (status failed) or an answer that confirms nothing (status indeterminate) exits nonzero with the backend's answer in result; after either, read the membership with `users get` or `users list` before retrying.",
+			),
+			adminOpResult{Field: "removeOrgUser", RejectedCode: "ORG_USER_REMOVE_REJECTED", UnconfirmedCode: "ORG_USER_REMOVE_RESULT_UNCONFIRMED", ReadBack: "the organization membership"},
+		),
 		adminGraphQLOperation("users", "invitations-list", "invitations", "List outstanding organization invitations", gqlInvitationsList),
 		adminGraphQLOperation("users", "invitation-cancel", "cancel-invitation INVITATION_ID", "Cancel an outstanding invitation", gqlCancelInvitation, "inviteId"),
 

@@ -49,6 +49,70 @@ type adminOperation struct {
 	// Payload is the contract for the --data/--input object. It is enforced before
 	// any preview or submission and published to hosted adapters.
 	Payload *op.Payload
+	// OpResult, when its Field is set, names the { success errors } answer this
+	// GraphQL mutation must give before the CLI reports it as done.
+	OpResult adminOpResult
+}
+
+// adminOpResult describes a GraphQL mutation that answers with Bitwave's
+// OpResult type. HTTP 200 with no top-level errors does not mean such a
+// mutation did anything: the answer is in data.<Field>.success. Only a literal
+// true confirms it. A literal false is a refusal. Anything else (null, missing,
+// not a boolean, or true alongside errors) says nothing either way, and the
+// backend may or may not have applied the change.
+type adminOpResult struct {
+	Field           string
+	RejectedCode    string
+	UnconfirmedCode string
+	// ReadBack names what to read to learn the real state, for the message.
+	ReadBack string
+}
+
+// adminOpResultProblem is an OpResult that did not confirm its mutation.
+type adminOpResultProblem struct {
+	status  string // "failed" or "indeterminate"
+	code    string
+	message string
+}
+
+const opResultReasonLimit = 300
+
+// check returns nil when result confirms the mutation, and otherwise how it
+// fell short. result is the decoded response body.
+func (r adminOpResult) check(result any) *adminOpResultProblem {
+	unconfirmed := &adminOpResultProblem{
+		status: "indeterminate", code: r.UnconfirmedCode,
+		message: "Bitwave did not confirm the operation. Read " + r.ReadBack + " before retrying.",
+	}
+	body, _ := result.(map[string]any)
+	data, _ := body["data"].(map[string]any)
+	answer, ok := data[r.Field].(map[string]any)
+	if !ok {
+		return unconfirmed
+	}
+	success, ok := answer["success"].(bool)
+	if !ok {
+		return unconfirmed
+	}
+	reasons, _ := answer["errors"].([]any)
+	if success {
+		if len(reasons) > 0 {
+			return unconfirmed
+		}
+		return nil
+	}
+	message := "Bitwave rejected the operation."
+	for _, reason := range reasons {
+		text, _ := reason.(string)
+		if text = strings.Join(strings.Fields(text), " "); text != "" {
+			if runes := []rune(text); len(runes) > opResultReasonLimit {
+				text = string(runes[:opResultReasonLimit]) + "…"
+			}
+			message = "Bitwave rejected the operation: " + text
+			break
+		}
+	}
+	return &adminOpResultProblem{status: "failed", code: r.RejectedCode, message: message}
 }
 
 type adminOperationFlags struct {
@@ -330,15 +394,32 @@ func writeAdminResponse(cmd *op.Call, filename string, operation adminOperation,
 	if etag := response.Header.Get("ETag"); etag != "" {
 		envelope["etag"] = etag
 	}
+	// The envelope is written either way, so a caller reading stdout or --out
+	// sees the backend's own answer next to the verdict; the error makes the
+	// exit status nonzero.
+	var unconfirmed error
+	if operation.OpResult.Field != "" {
+		if problem := operation.OpResult.check(result); problem != nil {
+			envelope["status"] = problem.status
+			envelope["error"] = map[string]any{"code": problem.code, "message": problem.message}
+			unconfirmed = fmt.Errorf("%s: %s", operation.Name, problem.message)
+		}
+	}
 	if filename == "" {
-		return writeJSON(cmd.OutOrStdout(), envelope)
+		if err := writeJSON(cmd.OutOrStdout(), envelope); err != nil {
+			return err
+		}
+		return unconfirmed
 	}
 	file, err := op.RuntimeFrom(cmd.Context()).Files.Create(filename)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	return writeJSON(file, envelope)
+	if err := writeJSON(file, envelope); err != nil {
+		return err
+	}
+	return unconfirmed
 }
 
 func adminAreaDescription(area string) string {

@@ -50,6 +50,35 @@ All operations produce machine-readable JSON. Writes require `--yes`; every
 write can be inspected first with `--dry-run`. Organization and SSO writes load
 the current ETag automatically to prevent lost updates.
 
+## Revoking a user's access
+
+`users remove USER_ID` removes one principal's membership of one organization.
+`USER_ID` is the principal ID that `users list` shows, not an email, an
+invitation ID or an identity-provider ID.
+
+```bash
+bitwave org admin users list --org ORG_ID
+bitwave org admin users remove PRINCIPAL_ID --org ORG_ID --dry-run
+bitwave org admin users remove PRINCIPAL_ID --org ORG_ID --yes
+bitwave org admin users get PRINCIPAL_ID --org ORG_ID
+```
+
+Bitwave answers this mutation with `{ success, errors }`, and an HTTP 200 does
+not by itself mean the membership was removed. The command reports
+`"status": "success"` and exits zero only when `success` is `true`. Otherwise
+it still prints one envelope, with the backend's answer in `result`, and exits
+nonzero:
+
+| `status`        | `error.code`                         | Meaning                                                                                              |
+| --------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `failed`        | `ORG_USER_REMOVE_REJECTED`           | Bitwave answered `success: false`. `error.message` carries its reason when it gave one.              |
+| `indeterminate` | `ORG_USER_REMOVE_RESULT_UNCONFIRMED` | The answer had no usable `success` (null, missing, malformed). The removal may or may not have run. |
+
+After a `failed` or `indeterminate` result, or a timeout or transport error,
+read the membership before running the command again: `users get` for the one
+principal, or `users list` followed to its last `nextPageToken`. The command
+never retries on its own.
+
 ## NetSuite settings
 
 NetSuite has first-class commands for connection creation, credentials,
