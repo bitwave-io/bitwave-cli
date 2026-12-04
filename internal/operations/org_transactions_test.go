@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	op "github.com/bitwave-io/bitwave-cli/internal/operation"
 	"github.com/bitwave-io/bitwave-cli/internal/orgreports"
 )
 
@@ -54,6 +56,73 @@ func TestBulkCategorizationTypedBody(t *testing.T) {
 	}
 	if decoded.Categorization.AccountingConnectionID != "ac-1" || len(decoded.Categorization.Multivalue.TxnIDs) != 1 || !decoded.Options.Overwrite {
 		t.Fatalf("body = %s", body)
+	}
+}
+
+// A multivalue categorization only reads the fee fields for a transaction
+// that has a fee line, and api-svc accepts them empty (the app sends "" when
+// the person leaves "Fee Category (if applicable)" blank). Requiring them
+// refused every fee-less batch before anything was sent: Wavie session
+// T1BXlKhybrYrWi0JOHwy, 92 Solana trades reclassified as standard, failed twice.
+func TestBulkCategorizationMultivalueFeeIsOptional(t *testing.T) {
+	body, err := bulkCategorizationBody(context.Background(), bulkCategorizeFlags{
+		kind: "multivalue", transactionIDs: []string{"txn-1"}, accountingConnectionID: "ac-1",
+		sendContactID: "contact-send", sendCategoryID: "category-send",
+		receiveContactID: "contact-receive", receiveCategoryID: "category-receive",
+	}, strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Categorization struct {
+			Multivalue map[string]any `json:"multivalue"`
+		} `json:"categorization"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	// The keys stay in the body: api-svc's DTO declares them and its
+	// multivalue detection reads the body's keys.
+	for _, key := range []string{"feeContactId", "feeCategoryId"} {
+		value, ok := decoded.Categorization.Multivalue[key]
+		if !ok || value != "" {
+			t.Fatalf("%s = %#v (present %v); body = %s", key, value, ok, body)
+		}
+	}
+}
+
+// Every refusal bulkCategorizationBody makes is local and static, so it is a
+// typed ValidationError: the hosted layer passes its text to the caller and
+// says nothing was submitted, instead of "outcome may be unknown".
+func TestBulkCategorizationRefusalsAreValidationErrors(t *testing.T) {
+	full := bulkCategorizeFlags{
+		kind: "trade", transactionIDs: []string{"txn-1"}, accountingConnectionID: "ac-1",
+		feeContactID: "contact-fee", feeCategoryID: "category-fee",
+	}
+	cases := map[string]struct {
+		flags bulkCategorizeFlags
+		want  string
+	}{
+		"bad type":                {bulkCategorizeFlags{kind: "split"}, "--type must be multivalue, trade, or transfer"},
+		"no transactions":         {bulkCategorizeFlags{kind: "trade"}, "at least one --transaction is required"},
+		"no connection":           {bulkCategorizeFlags{kind: "trade", transactionIDs: []string{"txn-1"}}, "--accounting-connection is required"},
+		"trade without fee":       {bulkCategorizeFlags{kind: "trade", transactionIDs: []string{"txn-1"}, accountingConnectionID: "ac-1"}, "trade requires --fee-contact and --fee-category"},
+		"transfer without fee":    {bulkCategorizeFlags{kind: "transfer", transactionIDs: []string{"txn-1"}, accountingConnectionID: "ac-1", feeCategoryID: "category-fee"}, "transfer requires --fee-contact and --fee-category"},
+		"multivalue sides":        {bulkCategorizeFlags{kind: "multivalue", transactionIDs: []string{"txn-1"}, accountingConnectionID: "ac-1", sendContactID: "c"}, "multivalue requires --send-contact, --send-category, --receive-contact, and --receive-category"},
+		"input with flags":        {bulkCategorizeFlags{input: "-", kind: "trade"}, "--input cannot be combined with typed categorization flags"},
+		"input not object":        {bulkCategorizeFlags{input: "-"}, "categorization input must be a JSON object"},
+		"input no categorization": {bulkCategorizeFlags{input: "-"}, "bulk categorization JSON requires `categorization`"},
+	}
+	stdin := map[string]string{"input not object": `[1]`, "input no categorization": `{}`}
+	for name, tc := range cases {
+		_, err := bulkCategorizationBody(context.Background(), tc.flags, strings.NewReader(stdin[name]))
+		var validation *op.ValidationError
+		if !errors.As(err, &validation) || err.Error() != tc.want {
+			t.Errorf("%s: err = %v (%T), want ValidationError %q", name, err, err, tc.want)
+		}
+	}
+	if _, err := bulkCategorizationBody(context.Background(), full, strings.NewReader("")); err != nil {
+		t.Fatalf("complete trade flags: %v", err)
 	}
 }
 

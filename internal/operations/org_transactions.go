@@ -454,7 +454,7 @@ func bulkCategorizationBody(ctx context.Context, f bulkCategorizeFlags, stdin io
 	usingFlags := f.kind != "" || len(f.transactionIDs) > 0 || f.accountingConnectionID != "" || f.feeContactID != "" || f.feeCategoryID != "" || f.sendContactID != "" || f.sendCategoryID != "" || f.receiveContactID != "" || f.receiveCategoryID != "" || f.overwrite
 	if f.input != "" {
 		if usingFlags {
-			return nil, errors.New("--input cannot be combined with typed categorization flags")
+			return nil, op.NewValidationError("--input cannot be combined with typed categorization flags")
 		}
 		body, err := readJSONObject(ctx, f.input, stdin)
 		if err != nil {
@@ -466,22 +466,26 @@ func bulkCategorizationBody(ctx context.Context, f bulkCategorizeFlags, stdin io
 		return body, nil
 	}
 	if f.kind != "multivalue" && f.kind != "trade" && f.kind != "transfer" {
-		return nil, errors.New("--type must be multivalue, trade, or transfer")
+		return nil, op.NewValidationError("--type must be multivalue, trade, or transfer")
 	}
 	ids := uniqueNonEmpty(f.transactionIDs)
 	if len(ids) == 0 {
-		return nil, errors.New("at least one --transaction is required")
+		return nil, op.NewValidationError("at least one --transaction is required")
 	}
 	if f.accountingConnectionID == "" {
-		return nil, errors.New("--accounting-connection is required")
+		return nil, op.NewValidationError("--accounting-connection is required")
 	}
-	if f.feeContactID == "" || f.feeCategoryID == "" {
-		return nil, errors.New("--fee-contact and --fee-category are required")
+	// A multivalue categorization reads the fee fields only for a transaction
+	// with a fee line, which fails on its own when they are empty; api-svc
+	// accepts them empty, as the app sends them. A trade or transfer always
+	// needs its fee contact, so both stay required there.
+	if f.kind != "multivalue" && (f.feeContactID == "" || f.feeCategoryID == "") {
+		return nil, op.NewValidationError(f.kind + " requires --fee-contact and --fee-category")
 	}
 	params := map[string]any{"txnIds": ids, "feeContactId": f.feeContactID, "feeCategoryId": f.feeCategoryID}
 	if f.kind == "multivalue" {
 		if f.sendContactID == "" || f.sendCategoryID == "" || f.receiveContactID == "" || f.receiveCategoryID == "" {
-			return nil, errors.New("multivalue requires --send-contact, --send-category, --receive-contact, and --receive-category")
+			return nil, op.NewValidationError("multivalue requires --send-contact, --send-category, --receive-contact, and --receive-category")
 		}
 		params["sendContactId"] = f.sendContactID
 		params["sendCategoryId"] = f.sendCategoryID
@@ -495,7 +499,7 @@ func bulkCategorizationBody(ctx context.Context, f bulkCategorizeFlags, stdin io
 
 func readJSONObject(ctx context.Context, path string, stdin io.Reader) (json.RawMessage, error) {
 	if path == "" {
-		return nil, errors.New("--input is required")
+		return nil, op.NewValidationError("--input is required")
 	}
 	var data []byte
 	var err error
@@ -508,11 +512,11 @@ func readJSONObject(ctx context.Context, path string, stdin io.Reader) (json.Raw
 		return nil, fmt.Errorf("read categorization input: %w", err)
 	}
 	if len(data) == 0 || !json.Valid(data) {
-		return nil, errors.New("categorization input must be valid JSON")
+		return nil, op.NewValidationError("categorization input must be valid JSON")
 	}
 	var object map[string]any
 	if err := json.Unmarshal(data, &object); err != nil || object == nil {
-		return nil, errors.New("categorization input must be a JSON object")
+		return nil, op.NewValidationError("categorization input must be a JSON object")
 	}
 	return json.RawMessage(data), nil
 }
@@ -522,7 +526,7 @@ func validateSingleCategorization(body json.RawMessage) error {
 	_ = json.Unmarshal(body, &object)
 	typeName, _ := object["type"].(string)
 	if typeName == "" {
-		return errors.New("single categorization JSON requires a string `type`")
+		return op.NewValidationError("single categorization JSON requires a string `type`")
 	}
 	valid := map[string]bool{"invoice": true, "invoice-v2": true, "multivalue": true, "trade": true, "transfer": true, "advance-defi": true, "intercompany-transfer": true}
 	if !valid[typeName] {
@@ -530,17 +534,17 @@ func validateSingleCategorization(body json.RawMessage) error {
 	}
 	method, ok := object["categorizationMethod"].(float64)
 	if !ok || method < 1 || method > 6 || method != float64(int(method)) {
-		return errors.New("categorization JSON requires numeric `categorizationMethod` from 1 through 6")
+		return op.NewValidationError("categorization JSON requires numeric `categorizationMethod` from 1 through 6")
 	}
 	if _, ok := object["exchangeRates"].([]any); !ok {
-		return errors.New("categorization JSON requires an `exchangeRates` array")
+		return op.NewValidationError("categorization JSON requires an `exchangeRates` array")
 	}
 	if typeName != "invoice" {
 		if value, _ := object["accountingConnectionId"].(string); value == "" {
-			return errors.New("categorization JSON requires `accountingConnectionId`")
+			return op.NewValidationError("categorization JSON requires `accountingConnectionId`")
 		}
 		if _, ok := object["exchangeRateVersion"].(float64); !ok {
-			return errors.New("categorization JSON requires numeric `exchangeRateVersion`")
+			return op.NewValidationError("categorization JSON requires numeric `exchangeRateVersion`")
 		}
 	}
 	return nil
@@ -552,13 +556,13 @@ func validateBulkCategorization(body json.RawMessage) error {
 	}
 	_ = json.Unmarshal(body, &object)
 	if object.Categorization == nil {
-		return errors.New("bulk categorization JSON requires `categorization`")
+		return op.NewValidationError("bulk categorization JSON requires `categorization`")
 	}
 	if value, _ := object.Categorization["accountingConnectionId"].(string); value == "" {
-		return errors.New("bulk categorization JSON requires `categorization.accountingConnectionId`")
+		return op.NewValidationError("bulk categorization JSON requires `categorization.accountingConnectionId`")
 	}
 	if object.Categorization["multivalue"] == nil && object.Categorization["trade"] == nil && object.Categorization["transfer"] == nil {
-		return errors.New("bulk categorization JSON requires multivalue, trade, or transfer parameters")
+		return op.NewValidationError("bulk categorization JSON requires multivalue, trade, or transfer parameters")
 	}
 	return nil
 }
