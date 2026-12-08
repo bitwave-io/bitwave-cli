@@ -193,11 +193,19 @@ func newCloseInvocationCmd() *op.Definition {
 	var orgID string
 	cmd := &op.Definition{Use: "invocation", Short: "Inspect asynchronous close-task invocations"}
 	get := &op.Definition{Use: "get INVOCATION_ID", Short: "Get invocation status and output", Args: op.ExactArgs(1), RunE: func(cmd *op.Call, args []string) error {
-		return closeRead(cmd, orgID, "/v3/orgs/{org}/invocations/"+url.PathEscape(args[0]), nil)
+		return closeRead(cmd, orgID, closeInvocationPath(args[0]), nil)
 	}}
 	addCloseReadFlags(get, &orgID)
 	cmd.AddCommand(get)
 	return cmd
+}
+
+// closeInvocationPath is the gateway route for one close-task invocation. Invocations belong to
+// actions-svc; the gateway publishes them only under /v3/orgs/{org}/actions/invocations. The
+// checklist-svc route /orgs/{org}/invocations/{id} has no gateway route, so the former
+// /v3/orgs/{org}/invocations/{id} path could never be reached.
+func closeInvocationPath(invocationID string) string {
+	return "/v3/orgs/{org}/actions/invocations/" + url.PathEscape(invocationID)
 }
 
 func newCloseTemplateCmd() *op.Definition {

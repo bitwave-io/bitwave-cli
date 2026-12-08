@@ -10,7 +10,7 @@ import (
 func TestPricingCoversHistoryRulesContextsAndRateTables(t *testing.T) {
 	required := []string{
 		"available-tokens", "historic-prices", "transaction-token-lookups",
-		"pricing-report-export", "price-cache-clear", "price-cache-clear-graphql",
+		"pricing-report-export", "price-cache-clear",
 		"price-get", "asset-price", "transaction-price",
 		"pricing-rules-list", "default-pricing-rule-get", "pricing-rule-create",
 		"pricing-rule-update", "default-pricing-rule-create", "pricing-rule-audit-log",

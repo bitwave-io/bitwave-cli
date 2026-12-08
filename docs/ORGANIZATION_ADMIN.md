@@ -93,6 +93,16 @@ Pick the dedicated command for what you want to do:
 | Reprice failed, or priced and ready, transactions | `system-jobs reprice-failed` / `system-jobs reprice-ready` |
 | Accept or ignore pending Needs Review changes | `system-jobs process-needs-review` |
 | Reprocess rollup parents for one wallet | `system-jobs reprocess-rollups` |
+| Cancel a running job | `system-jobs cancel JOB_RUN_ID` |
+| Re-run a FAILED bulk transaction job as a new run | `system-jobs retry JOB_RUN_ID` |
+| Resume a FAILED or CANCELLED rollup reprocessing job from where it stopped | `system-jobs resume JOB_RUN_ID` |
+
+`cancel`, `retry` and `resume` are mutations: they need `--yes`, and
+`--dry-run` prints the request. `cancel` asks the job to stop; work already in
+flight may finish, so read `cancellationStatus` and repeat only while it is
+`cancellationRequested`. `retry` starts a new run with the original parameters
+and returns its id. `resume` applies only to jobs whose `canResume` is true: failed or cancelled
+rollup reprocessing runs on the Temporal engine.
 
 Dates (`startSEC`, `endSEC`) are calendar days written `YYYY-MM-DD` in the
 organization's timezone and cover both whole days. Despite their names they are
@@ -115,6 +125,22 @@ The generic `system-jobs run` requires `systemJobId`, which must be one of
 `transactionState`), or `reprocess-rollup-parent-txns`. A missing or unknown
 `systemJobId` is refused locally with the list of valid jobs. A job type
 deployed after this CLI release needs a CLI update before `run` accepts it.
+
+## Sync jobs
+
+The `sync-jobs` area reads sync-coordinator jobs, the ones the Sync Manager
+page shows: wallet and connection syncs, the rules run, and data feeds. These
+commands are read-only.
+
+```bash
+bitwave org admin sync-jobs list --query jobsLimit=50
+bitwave org admin sync-jobs runs JOB_ID --query limit=10
+bitwave org admin sync-jobs run JOB_ID RUN_ID
+```
+
+`--query key=value` passes sync-coordinator's list filters through unchanged.
+For the standard rules run, `bitwave rule run-status` is the shorter path.
+Invoking, cancelling and scheduling sync jobs are not in the CLI yet.
 
 ## Safety and credentials
 

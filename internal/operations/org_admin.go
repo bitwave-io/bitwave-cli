@@ -330,6 +330,14 @@ func writeAdminResponse(cmd *op.Call, filename string, operation adminOperation,
 	if etag := response.Header.Get("ETag"); etag != "" {
 		envelope["etag"] = etag
 	}
+	// The top-level status is "success" whether the job was cancelled or the cancel is only pending, so
+	// surface which one it was where callers read the envelope.
+	if operation.Document == gqlSystemJobCancel {
+		if status := cancellationStatus(result); status != "" {
+			envelope["cancellationStatus"] = status
+			envelope["note"] = cancellationStatusNotes[status]
+		}
+	}
 	if filename == "" {
 		return writeJSON(cmd.OutOrStdout(), envelope)
 	}
@@ -351,6 +359,7 @@ func adminAreaDescription(area string) string {
 		"audit-config": "Audit event delivery configuration", "api-keys": "Organization API credentials",
 		"custom-labels": "Organization custom labels", "sftp": "SFTP connections and paths",
 		"rolled-up-je": "Rolled-up journal-entry configurations",
+		"sync-jobs":    "Sync-coordinator job and run status (syncs, rules runs, feeds)",
 	}
 	if description := descriptions[area]; description != "" {
 		return description

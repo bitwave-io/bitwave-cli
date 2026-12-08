@@ -17,6 +17,7 @@ bitwave rule enable RULE_ID
 bitwave rule disable RULE_ID
 bitwave rule delete RULE_ID
 bitwave rule run
+bitwave rule run-status [JOB_RUN_ID]
 bitwave rule bulk-run --from-date YYYY-MM-DD --to-date YYYY-MM-DD
 ```
 
@@ -102,5 +103,24 @@ current organization date. Bulk Run is only available to organizations with
 parallel rule processing enabled; otherwise the API answers 403
 `feature_not_enabled` and the CLI says so and points at `rule run`.
 
-Both commands confirm submission, not completion. Measure a run's effect by
-re-reading the uncategorized transaction count once it has had time to finish.
+Both commands confirm submission, not completion.
+
+## Run status
+
+```bash
+bitwave rule run-status --json            # newest 5 runs
+bitwave rule run-status --limit 20 --json # up to 50
+bitwave rule run-status JOB_RUN_ID --json # one run
+```
+
+`run-status` reads the organization's `rules-workflow` job from
+sync-coordinator, the job `rule run` invokes, so pass it the job run id that
+`rule run` printed. It is read-only. It does not track `bulk-run`, which the
+API enqueues as separate per-hour work. A finished run says the workflow ended,
+not how many transactions it categorized: measure that by re-reading the
+uncategorized transaction count.
+
+```text
+GET https://api.bitwave.io/v3/orgs/ORG_ID/jobs/ORG_ID.rules-workflow/runs?limit=5
+GET https://api.bitwave.io/v3/orgs/ORG_ID/jobs/ORG_ID.rules-workflow/runs/JOB_RUN_ID
+```
