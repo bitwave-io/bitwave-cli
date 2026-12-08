@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ before an enabled rule is run across historical data.`,
 	cmd.AddCommand(
 		newListRulesCmd(), newGetRuleCmd(), newCreateRawRuleCmd(), newUpdateRawRuleCmd(), newValidateRuleCmd(),
 		newToggleRuleCmd("enable", false), newToggleRuleCmd("disable", true), newDeleteRuleCmd(),
-		newRunRulesCmd(), newBulkRunRulesCmd(),
+		newRunRulesCmd(), newRulesRunStatusCmd(), newBulkRunRulesCmd(),
 	)
 	return cmd
 }
@@ -61,9 +62,9 @@ Run rules button starts in the app. It needs no feature flag.
 The run is started through sync-coordinator (the organization's rules-workflow
 job) with overrideHeartbeat=true, so an explicit request starts a run even
 shortly after the last one finished. The run is asynchronous: the result
-carries the job run id and confirms the start, not the completion. Measure
-the effect by re-reading the uncategorized transaction count once the run
-has had time to finish.
+carries the job run id and confirms the start, not the completion. Read its
+progress with rule run-status JOB_RUN_ID, and measure the effect by re-reading
+the uncategorized transaction count once the run has finished.
 
 Use rule bulk-run for a run bounded to a date range; it is only available to
 organizations with parallel rule processing enabled.
@@ -90,11 +91,60 @@ Use --dry-run to print the exact request. Use --yes to start the run.`,
 			envelope := mutationEnvelope{SchemaVersion: "1", Status: "success", Operation: operation, Organization: orgID, Request: preview, Result: map[string]any{
 				"triggered": true, "asynchronous": true, "jobRunId": started.JobRunID, "jobId": started.JobID, "message": started.Message,
 			}}
-			human := fmt.Sprintf("Rules run started for organization %s: job run %s (job %s). The run is asynchronous; re-read the uncategorized count once it has had time to finish.\n", orgID, started.JobRunID, started.JobID)
+			human := fmt.Sprintf("Rules run started for organization %s: job run %s (job %s). The run is asynchronous; read its status with rule run-status %s.\n", orgID, started.JobRunID, started.JobID, started.JobRunID)
 			return outputMutation(cmd, f.jsonOutput, envelope, human)
 		},
 	}
 	addMutationFlags(cmd, &f)
+	return cmd
+}
+
+// maxRulesRunStatusLimit bounds how many runs rule run-status lists.
+const maxRulesRunStatusLimit = 50
+
+func newRulesRunStatusCmd() *op.Definition {
+	var orgID string
+	limit := 5
+	cmd := &op.Definition{
+		Use:   "run-status [JOB_RUN_ID]",
+		Short: "Read the status of the organization's standard rules runs",
+		Long: `Read the status of the organization's standard rules run (the one rule run
+and the app's Run rules button start), from sync-coordinator's rules-workflow
+job.
+
+With JOB_RUN_ID (the jobRunId rule run returned), returns that run's status,
+timing, status message and error. Without it, lists the newest --limit runs
+(default 5, at most 50), newest first.
+
+A run's status is running until it ends; completed, failed or cancelled are
+final. rule bulk-run leaves no job run, so it has no status to read here.`,
+		Args: op.RangeArgs(0, 1),
+		RunE: func(cmd *op.Call, args []string) error {
+			if len(args) == 0 && (limit < 1 || limit > maxRulesRunStatusLimit) {
+				return op.NewValidationError(fmt.Sprintf("--limit must be between 1 and %d", maxRulesRunStatusLimit))
+			}
+			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
+				return op.NewValidationError("JOB_RUN_ID must not be empty")
+			}
+			resolved, err := resolveReportOrg(cmd.Context(), orgID)
+			if err != nil {
+				return err
+			}
+			path := orgreports.RulesRunRunsPath(resolved, limit)
+			if len(args) == 1 {
+				path = orgreports.RulesRunGetPath(resolved, strings.TrimSpace(args[0]))
+			}
+			client := newReportsClient(cmd.Context(), resolved)
+			data, err := client.RawRequest(cmd.Context(), orgreports.APIServiceCore, http.MethodGet, path, nil)
+			if err != nil {
+				return fmt.Errorf("read rules run status: %w", err)
+			}
+			return writeAPIResponse(cmd, "", data)
+		},
+	}
+	cmd.Flags().StringVar(&orgID, "org", "", "Organization ID override")
+	cmd.Flags().IntVar(&limit, "limit", limit, "Number of newest runs to list when no JOB_RUN_ID is given (1-50)")
+	cmd.Flags().Bool("json", true, "Emit machine-readable JSON (the only supported format)")
 	return cmd
 }
 
@@ -422,6 +472,9 @@ func newUpdateRawRuleCmd() *op.Definition {
 			if err != nil {
 				return mutationError(cmd, operation, f.jsonOutput, err)
 			}
+			if err := requireRuleDisabledField(rule); err != nil {
+				return mutationError(cmd, operation, f.jsonOutput, err)
+			}
 			orgID, err := resolveReportOrg(cmd.Context(), f.orgID)
 			if err != nil {
 				return mutationError(cmd, operation, f.jsonOutput, err)
@@ -495,6 +548,23 @@ func readRuleObject(ctx context.Context, path string, stdin io.Reader) (json.Raw
 	return json.RawMessage(data), nil
 }
 
+// requireRuleDisabledField refuses an update whose rule omits `disabled`. The
+// Rule input requires it and the server answers 400 without it; an update
+// cannot default it, because either value could switch the rule on or off.
+func requireRuleDisabledField(rule json.RawMessage) error {
+	var root map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(rule, &root); err != nil {
+		return op.NewValidationError("rule input must be a JSON object holding one rule variant object")
+	}
+	for variant, object := range root {
+		var disabled bool
+		if raw, ok := object["disabled"]; !ok || json.Unmarshal(raw, &disabled) != nil {
+			return op.NewValidationError(fmt.Sprintf("rule variant %q requires a boolean `disabled`: the update replaces the whole rule, so set it to the rule's intended state (read it with `bitwave rule get`)", variant))
+		}
+	}
+	return nil
+}
+
 func prepareRuleObject(rule json.RawMessage, allowEnabled bool) (json.RawMessage, error) {
 	var root map[string]any
 	if err := json.Unmarshal(rule, &root); err != nil {
@@ -523,6 +593,10 @@ func prepareRuleObject(rule json.RawMessage, allowEnabled bool) (json.RawMessage
 				return nil, errors.New("input contains an enabled rule; pass --enabled explicitly or set `disabled` to true")
 			}
 			object["disabled"] = true
+		} else if !present {
+			// The Rule input requires `disabled`; without it the server answers
+			// 400. --enabled asks for an enabled rule, so say so explicitly.
+			object["disabled"] = false
 		}
 		root[variant] = object
 	}

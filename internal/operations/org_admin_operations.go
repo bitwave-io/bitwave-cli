@@ -85,6 +85,9 @@ func adminOperations() []adminOperation {
 		withInput(adminGraphQLOperation("connections", "netsuite-subsidiary-routing", "netsuite-subsidiary-routing CONNECTION_ID", "Manage invoice and bill subsidiary routing", gqlConnectionUpdate, "connectionId")),
 
 		// System jobs
+		adminGraphQLOperation("system-jobs", "system-job-cancel", "cancel JOB_ID", "Cancel a running system job; in-flight work may finish. Check cancellationStatus: repeat only while it is cancellationRequested; alreadyFinished and cancelled are final", gqlSystemJobCancel, "jobRunId"),
+		adminGraphQLOperation("system-jobs", "system-job-retry", "retry JOB_RUN_ID", "Re-run a FAILED bulk transaction system job with its original parameters as a new run; returns the new job run id", gqlSystemJobRetry, "jobRunId"),
+		adminGraphQLOperation("system-jobs", "system-job-resume", "resume JOB_RUN_ID", "Resume a FAILED or CANCELLED rollup reprocessing job from the step where it stopped, keeping earlier steps' work (only jobs whose canResume is true)", gqlSystemJobResume, "jobRunId"),
 		adminGraphQLOperation("system-jobs", "system-jobs-list", "list", "List and paginate system jobs with status, parameters, timing, and errors", gqlSystemJobsList),
 		withLong(withInput(adminGraphQLOperation("system-jobs", "system-job-run", "run", "Run a system job chosen by systemJobId (prefer the dedicated commands)", gqlSystemJobRun)), systemJobRunLong()),
 		bulkTransactionCommand("system-job-delete-transactions", "delete-transactions", "delete", "Delete matching transactions"),
@@ -99,6 +102,11 @@ func adminOperations() []adminOperation {
 		withLong(withJobContract(withDefaults(adminGraphQLOperation("system-jobs", "system-job-process-needs-review", "process-needs-review", "Accept or ignore pending Needs Review changes", gqlSystemJobRun), map[string]any{"systemJobId": processNeedsReviewSystemJobID, "action": "processNeedsReviewTransactions", "resolution": "accept", "transactionState": "open-needs-review"})), processNeedsReviewLong()),
 		withLong(withJobContract(withInput(withDefaults(adminGraphQLOperation("system-jobs", "system-job-reprocess-rollups", "reprocess-rollups", "Reprocess rollup-parent transactions for one wallet and date range", gqlSystemJobRun), map[string]any{"systemJobId": rollupSystemJobID, "action": "reprocessRollupParentTxns", "processNewTxns": true, "updateChildrenForExistingParent": false}))), reprocessRollupsLong()),
 		withInput(adminGraphQLOperation("system-jobs", "system-job-csv-categorize", "csv-categorize", "Start a previously uploaded categorization import", gqlRunImport)),
+
+		// Sync-coordinator jobs (wallet and connection syncs, rules runs, feeds): read-only status
+		withNotes(adminRESTOperation("sync-jobs", "sync-jobs-list", "list", "List the organization's sync-coordinator jobs with their latest run", http.MethodGet, "/v3/orgs/{org}/jobs"), "Filter with --query, e.g. walletId=ID, connectionId=ID, jobType=rules, status=failed, nestedRunsPerJobLimit=N, jobsLimit=N."),
+		withNotes(adminRESTOperation("sync-jobs", "sync-job-runs", "runs JOB_ID", "List one job's runs with status, timing and status message", http.MethodGet, "/v3/orgs/{org}/jobs/{jobId}/runs"), "Use --query limit=N to bound the result. The rules run's job id is ORG_ID.rules-workflow."),
+		adminRESTOperation("sync-jobs", "sync-job-run-get", "run JOB_ID RUN_ID", "Get one job run's status, timing, error and statistics", http.MethodGet, "/v3/orgs/{org}/jobs/{jobId}/runs/{runId}"),
 
 		// Wallet administration
 		adminGraphQLOperation("wallets", "admin-wallets-list", "list", "List wallets and their administrative settings", gqlWalletsList),
@@ -198,7 +206,7 @@ func bulkTransactionDefaults(action string) map[string]any {
 }
 
 func pathArgumentNames(path string) []string {
-	known := []string{"entityId", "walletId", "userId", "roleId", "categoryPath", "mechanismId", "principalId", "labelId", "connectionId", "pathId", "configId"}
+	known := []string{"entityId", "walletId", "userId", "roleId", "categoryPath", "mechanismId", "principalId", "labelId", "connectionId", "pathId", "configId", "jobId", "runId"}
 	result := make([]string, 0)
 	for _, name := range known {
 		if containsPathPlaceholder(path, name) {
@@ -240,7 +248,16 @@ const gqlInviteUser = `mutation AdminInviteUser($orgId: ID!, $invite: InviteInpu
 const gqlUpdateOrgUser = `mutation AdminUpdateOrgUser($orgId: ID!, $userId: ID!, $orgUser: OrgUserInput!) { updateOrgUser(orgId: $orgId, userId: $userId, orgUser: $orgUser) { id } }`
 const gqlRemoveOrgUser = `mutation AdminRemoveOrgUser($orgId: ID!, $userId: ID!) { removeOrgUser(orgId: $orgId, userId: $userId) { success errors } }`
 const gqlInvitationsList = `query AdminInvitations($orgId: ID!) { org(id: $orgId) { id invites { id userName email byUserId } } }`
-const gqlCancelInvitation = `mutation AdminCancelInvitation($orgId: ID!, $inviteId: ID!) { declineInvitation(inviteId: $inviteId) }`
+
+// gqlCancelInvitation revokes a pending invitation as an admin of the path organization.
+// revokeInvitation is org-scoped (users:create on orgId) and refuses an invite of another
+// organization. declineInvitation, used before, is the invitee's own decline: it reports true even
+// when nothing was revoked, so a wrong id or a missing permission looked like success.
+const gqlCancelInvitation = `mutation AdminCancelInvitation($orgId: ID!, $inviteId: ID!) { revokeInvitation(orgId: $orgId, inviteId: $inviteId) }`
 const gqlAPIKeysList = `query AdminAPIKeys($orgId: ID!) { authTokens(orgId: $orgId) { clientId description permissions } }`
 const gqlAPIKeyCreate = `mutation AdminAPIKeyCreate($orgId: ID!, $description: String!, $permissions: [AuthTokenPermissions]!) { createAuthToken(orgId: $orgId, description: $description, permissions: $permissions) { clientId clientSecret } }`
 const gqlAPIKeyDelete = `mutation AdminAPIKeyDelete($orgId: ID!, $clientId: ID!) { deleteAuthToken(orgId: $orgId, clientId: $clientId) }`
+
+const gqlSystemJobRetry = `mutation AdminSystemJobRetry($orgId: ID!, $jobRunId: String!) { retrySystemJob(orgId: $orgId, jobRunId: $jobRunId) }`
+const gqlSystemJobResume = `mutation AdminSystemJobResume($orgId: ID!, $jobRunId: String!) { resumeSystemJob(orgId: $orgId, jobRunId: $jobRunId) { jobRunId status } }`
+const gqlSystemJobCancel = `mutation AdminSystemJobCancel($orgId: ID!, $jobRunId: String!) { cancelSystemJob(orgId: $orgId, jobRunId: $jobRunId) { jobRunId status } }`

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/bitwave-io/bitwave-cli/internal/apierr"
@@ -245,7 +246,26 @@ type RulesRunStart struct {
 // legacy api-svc with the rules engine disabled, which accepts the mutation
 // and never runs anything.
 func RulesRunInvokePath(orgID string) string {
-	return "/v3/orgs/" + url.PathEscape(orgID) + "/jobs/api-svc-rules/rules-workflow/" + url.PathEscape(orgID+".rules-workflow") + "/invoke?overrideHeartbeat=true"
+	return "/v3/orgs/" + url.PathEscape(orgID) + "/jobs/api-svc-rules/rules-workflow/" + url.PathEscape(RulesRunJobID(orgID)) + "/invoke?overrideHeartbeat=true"
+}
+
+// RulesRunJobID is the sync-coordinator job id of an organization's standard
+// rules run. It is deterministic, so a caller can read the job's runs without
+// looking the job up.
+func RulesRunJobID(orgID string) string {
+	return orgID + ".rules-workflow"
+}
+
+// RulesRunRunsPath lists the newest runs of the organization's rules-workflow
+// job (sync-coordinator GET /orgs/{orgId}/jobs/{jobId}/runs?limit=N).
+func RulesRunRunsPath(orgID string, limit int) string {
+	return "/v3/orgs/" + url.PathEscape(orgID) + "/jobs/" + url.PathEscape(RulesRunJobID(orgID)) + "/runs?limit=" + strconv.Itoa(limit)
+}
+
+// RulesRunGetPath reads one run of the organization's rules-workflow job
+// (sync-coordinator GET /orgs/{orgId}/jobs/{jobId}/runs/{runId}).
+func RulesRunGetPath(orgID, jobRunID string) string {
+	return "/v3/orgs/" + url.PathEscape(orgID) + "/jobs/" + url.PathEscape(RulesRunJobID(orgID)) + "/runs/" + url.PathEscape(jobRunID)
 }
 
 // StartRulesRun asks sync-coordinator to start the organization's rules run
