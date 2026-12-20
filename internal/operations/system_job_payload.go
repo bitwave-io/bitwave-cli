@@ -53,7 +53,7 @@ var unknownSystemJobMessage = "systemJobId must be one of: " + strings.Join(know
 // requireKnownSystemJob refuses a generic `run` whose systemJobId is missing or not a job the platform accepts,
 // so an invented job or action fails locally, in dry-run too, instead of at the server or later in the job.
 func requireKnownSystemJob(operation adminOperation, input map[string]any) error {
-	if operation.Document != gqlSystemJobRun || operation.Defaults["systemJobId"] != nil {
+	if operation.Command != cmdSystemJobRun || operation.Defaults["systemJobId"] != nil {
 		return nil
 	}
 	jobID, _ := input["systemJobId"].(string)
@@ -294,6 +294,6 @@ func withLong(operation adminOperation, long string) adminOperation {
 
 // bulkTransactionCommand builds a dedicated bulk-transaction command with its contract and help.
 func bulkTransactionCommand(name, use, action, short string) adminOperation {
-	operation := withDefaults(adminGraphQLOperation("system-jobs", name, use, short, gqlSystemJobRun), bulkTransactionDefaults(action))
+	operation := withDefaults(adminCommandOperation("system-jobs", name, use, short, cmdSystemJobRun), bulkTransactionDefaults(action))
 	return withLong(withJobContract(operation), bulkTransactionLong(short+".", action, use))
 }

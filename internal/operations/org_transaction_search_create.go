@@ -366,7 +366,7 @@ func runCreateInternalTransfer(cmd *op.Call, f internalTransferFlags) error {
 		return mutationError(cmd, operation, f.jsonOutput, errors.New("source and destination wallets must be different"))
 	}
 	body := orgreports.InternalTransferInput{FromWalletID: fromIDs[0], ToWalletID: toIDs[0], Coin: f.asset, Amount: f.amount, CreatedSEC: at.Unix(), Memo: f.memo}
-	preview := map[string]any{"method": "POST", "path": "/graphql", "operation": "CreateInternalTransfer", "variables": map[string]any{"orgId": orgID, "input": body}}
+	preview := commandPreview(orgID, "cli-create-internal-transfer", map[string]any{"input": body})
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}

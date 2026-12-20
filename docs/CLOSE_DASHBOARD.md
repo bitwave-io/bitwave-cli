@@ -34,7 +34,8 @@ period. Read the returned task/run state after each asynchronous operation.
 | `close run RUN_ID --yes` | `POST …/{run}/run` | Starts all runnable tasks or a `--task` subset. |
 | `close complete RUN_ID -i complete.json --etag ETAG --yes` | `PATCH …/{run}/complete` | Completes a run using optimistic concurrency. |
 | `close delete RUN_ID --yes` | `DELETE …/{run}` | Deletes a run. |
-| `close hard-close --end-date DATE --yes` | `updateOrg` GraphQL mutation | Sets the organization hard-close date. |
+| `close hard-close get` | `POST /v3/orgs/{orgId}/commands/cli-hard-close-get` | Reads the current lock with caching disabled. |
+| `close hard-close --end-date DATE --yes` | `POST /v3/orgs/{orgId}/commands/cli-update-org` | Sets the organization hard-close date. |
 
 Typical create body:
 

@@ -96,15 +96,24 @@ func TestAdminMutationRequiresConfirmation(t *testing.T) {
 	}
 }
 
-func TestAdminGraphQLQueryDoesNotRequireWriteConfirmation(t *testing.T) {
-	operation := adminGraphQLOperation("test", "test-query", "query", "test", `query Test($orgId: ID!) { org(id: $orgId) { id } }`)
-	var output bytes.Buffer
-	cmd := testDefinition(newAdminOperationCmd(operation))
-	cmd.SetOut(&output)
-	cmd.SetErr(&output)
-	cmd.SetArgs([]string{"--org", "org-id", "--dry-run"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("query incorrectly required write confirmation: %v", err)
+func TestAdminReadCommandDoesNotRequireWriteConfirmation(t *testing.T) {
+	p := &recordingPlatform{}
+	operation := adminOperationNamed(t, "accounting-setup-get")
+	_, err := runDefinition(t, p.runtime(t), newAdminOperationCmd(operation), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := p.only(t); r.Path != "/v3/orgs/org-1/commands/cli-accounting-setup-get" || r.Method != "POST" || r.Body != "{}" {
+		t.Fatalf("request = %#v", r)
+	}
+}
+
+func TestUnknownCommandRequiresConfirmation(t *testing.T) {
+	p := &recordingPlatform{}
+	operation := adminCommandOperation("test", "test", "test", "test", "future-command")
+	_, err := runDefinition(t, p.runtime(t), newAdminOperationCmd(operation), nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "--yes") || len(p.requests) != 0 {
+		t.Fatalf("requests=%d err=%v", len(p.requests), err)
 	}
 }
 
@@ -176,6 +185,19 @@ func TestEveryAdminOperationCanBuildADryRunRequest(t *testing.T) {
 			}
 			if envelope["status"] != "preview" || envelope["operation"] != operation.Name {
 				t.Fatalf("unexpected preview envelope: %#v", envelope)
+			}
+			if operation.Command != "" {
+				request, _ := envelope["request"].(map[string]any)
+				body, _ := request["body"].(map[string]any)
+				url, _ := request["url"].(string)
+				if request["method"] != "POST" || !strings.HasSuffix(url, "/v3/orgs/test-org/commands/"+operation.Command) || body == nil {
+					t.Fatalf("invalid REST command preview: %#v", request)
+				}
+				for _, key := range []string{"query", "variables", "operationName", "orgId"} {
+					if _, ok := body[key]; ok {
+						t.Fatalf("unexpected %s in command body: %#v", key, body)
+					}
+				}
 			}
 		})
 	}

@@ -49,15 +49,15 @@ func inventoryAPIOperations() []adminOperation {
 		withInput(inventoryREST("groups", "inventory-group-create", "create", "Create an inventory group", http.MethodPost, "/orgs/{org}/inventory-groups")),
 		withInput(inventoryREST("groups", "inventory-group-update", "update GROUP_ID", "Update an inventory group and mappings", http.MethodPatch, "/orgs/{org}/inventory-groups/{groupId}", "groupId")),
 		inventoryREST("groups", "inventory-group-delete", "delete GROUP_ID", "Delete an inventory group", http.MethodDelete, "/orgs/{org}/inventory-groups/{groupId}", "groupId"),
-		inventoryGraphQL("groups", "inventory-groups-ui-list", "ui-list", "List inventory groups through the UI GraphQL contract", gqlInventoryGroupsList),
-		withInput(inventoryGraphQL("groups", "inventory-group-ui-create", "ui-create", "Create an inventory group through the UI GraphQL contract", gqlInventoryGroupCreate)),
-		withInput(inventoryGraphQL("groups", "inventory-group-ui-update", "ui-update GROUP_ID", "Update inventory mappings through the UI GraphQL contract", gqlInventoryGroupUpdate, "inventoryGroupId")),
-		inventoryGraphQL("inventories", "inventories-list", "list", "List underlying inventories", gqlInventoriesList),
-		withInput(inventoryGraphQL("inventories", "inventory-create", "create", "Create an underlying inventory", gqlInventoryCreate)),
+		adminCommandOperation("groups", "inventory-groups-ui-list", "ui-list", "List inventory groups through the UI command", cmdInventoryGroupsList),
+		withInput(adminCommandOperation("groups", "inventory-group-ui-create", "ui-create", "Create an inventory group through the UI command", cmdInventoryGroupCreate)),
+		withInput(adminCommandOperation("groups", "inventory-group-ui-update", "ui-update GROUP_ID", "Update inventory mappings through the UI command", cmdInventoryGroupUpdate, "inventoryGroupId")),
+		adminCommandOperation("inventories", "inventories-list", "list", "List underlying inventories", cmdInventoriesList),
+		withInput(adminCommandOperation("inventories", "inventory-create", "create", "Create an underlying inventory", cmdInventoryCreate)),
 		inventoryREST("inventories", "inventory-delete", "delete INVENTORY_ID", "Delete an underlying inventory", http.MethodDelete, "/orgs/{org}/inventories/{inventoryId}", "inventoryId"),
 
-		// Inventory view configuration stored through GraphQL.
-		withInput(inventoryGraphQL("configuration", "view-config-update", "update VIEW_ID", "Update inventory valuation configuration", gqlInventoryViewConfigUpdate, "inventoryId")),
+		// Inventory view configuration stored through api-svc.
+		withInput(adminCommandOperation("configuration", "view-config-update", "update VIEW_ID", "Update inventory valuation configuration", cmdInventoryViewConfigUpdate, "inventoryId")),
 		inventoryREST("configuration", "label-definitions", "labels", "List custom label definitions available to inventory views", http.MethodGet, "/orgs/{org}/labels"),
 
 		// Reallocation.
@@ -91,10 +91,6 @@ func inventoryREST(area, name, use, short, method, path string, args ...string) 
 	operation := adminRESTOperation(area, name, use, short, method, path)
 	operation.ArgumentNames = args
 	return operation
-}
-
-func inventoryGraphQL(area, name, use, short, document string, args ...string) adminOperation {
-	return adminGraphQLOperation(area, name, use, short, document, args...)
 }
 
 func newOrgInventoryAPICmd() *op.Definition {
@@ -165,9 +161,9 @@ func newOrgInventoryCapabilitiesCmd() *op.Definition {
 	return cmd
 }
 
-const gqlInventoriesList = `query InventoryCLIInventories($orgId: ID!) { inventories(orgId: $orgId) { id orgId inventoryGroupId name description } }`
-const gqlInventoryCreate = `mutation InventoryCLICreate($orgId: ID!, $inventory: CreateInventoryInput, $wallets: [String]) { createInventory(orgId: $orgId, inventory: $inventory, wallets: $wallets) { id orgId inventoryGroupId name description } }`
-const gqlInventoryGroupsList = `query InventoryCLIGroups($orgId: ID!) { inventoryGroups(orgId: $orgId) { id orgId name description accountingConnectionIds inventoryIdsToGlAccountIds { inventoryId glAccountId } walletIdsToInventoryIds { walletId inventoryId } } }`
-const gqlInventoryGroupCreate = `mutation InventoryCLIGroupCreate($orgId: ID!, $inventoryGroup: CreateInventoryGroupInput) { createInventoryGroup(orgId: $orgId, inventoryGroup: $inventoryGroup) { id orgId name description } }`
-const gqlInventoryGroupUpdate = `mutation InventoryCLIGroupUpdate($orgId: ID!, $inventoryGroupId: ID!, $update: UpdateInventoryGroupInput) { updateInventoryGroup(orgId: $orgId, inventoryGroupId: $inventoryGroupId, update: $update) { id orgId name description accountingConnectionIds inventoryIdsToGlAccountIds { inventoryId glAccountId } walletIdsToInventoryIds { walletId inventoryId } } }`
-const gqlInventoryViewConfigUpdate = `mutation InventoryCLIConfigUpdate($orgId: ID!, $inventoryId: ID!, $inventoryConfig: InventoryViewConfigInput!) { updateInventoryViewConfig(orgId: $orgId, inventoryId: $inventoryId, inventoryConfig: $inventoryConfig) { success errors } }`
+const cmdInventoriesList = "cli-inventories-list"
+const cmdInventoryCreate = "cli-inventory-create"
+const cmdInventoryGroupsList = "cli-inventory-groups-list"
+const cmdInventoryGroupCreate = "cli-inventory-group-create"
+const cmdInventoryGroupUpdate = "cli-inventory-group-update"
+const cmdInventoryViewConfigUpdate = "cli-inventory-view-config-update"

@@ -2,12 +2,10 @@ package orgreports
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -27,39 +25,32 @@ func TestManualImportContractsAndSignedUpload(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer token" {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
-		var request struct {
-			OperationName string         `json:"operationName"`
-			Variables     map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
+		readCommandBody(t, r)
 		mu.Lock()
-		operations = append(operations, request.OperationName)
+		operations = append(operations, r.URL.Path)
 		mu.Unlock()
-		switch request.OperationName {
-		case "ImportsPage":
-			_, _ = w.Write([]byte(`{"data":{"importsPage":{"items":[{"id":"imp-1","status":"completed","createdMS":10}],"total":1}}}`))
-		case "GetImport":
-			_, _ = w.Write([]byte(`{"data":{"getImport":{"id":"imp-1","status":"ready-to-import","rowErrorCount":{"validate":0,"run":0},"warningRowCount":0}}}`))
-		case "CreateImport":
-			_, _ = w.Write([]byte(`{"data":{"createImport":{"id":"imp-1","fileUploadUrl":"` + serverURLForRequest(r) + `/upload?signature=secret"}}}`))
-		case "ValidateImport":
-			_, _ = w.Write([]byte(`{"data":{"validateImport":"imp-1"}}`))
-		case "RunImport":
-			_, _ = w.Write([]byte(`{"data":{"runImport":"imp-1"}}`))
-		case "ImportRowErrors":
-			_, _ = w.Write([]byte(`{"data":{"getImport":{"rowErrors":[{"rowIndex":2,"rowId":"r3","stage":"validate","errors":["bad ticker"]}]}}}`))
-		case "ImportPreview":
-			_, _ = w.Write([]byte(`{"data":{"getImport":{"id":"imp-1","status":"preview-ready","previewLines":[{"index":0,"hasErrors":false,"errors":[],"data":{"id":"txn-1"}}]}}}`))
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-imports-page-query":
+			_, _ = w.Write([]byte(`{"importsPage":{"items":[{"id":"imp-1","status":"completed","createdMS":10}],"total":1}}`))
+		case "/v3/orgs/org-1/commands/cli-import-status-query":
+			_, _ = w.Write([]byte(`{"getImport":{"id":"imp-1","status":"ready-to-import","rowErrorCount":{"validate":0,"run":0},"warningRowCount":0}}`))
+		case "/v3/orgs/org-1/commands/cli-create-import-mutation":
+			_, _ = w.Write([]byte(`{"createImport":{"id":"imp-1","fileUploadUrl":"` + serverURLForRequest(r) + `/upload?signature=secret"}}`))
+		case "/v3/orgs/org-1/commands/cli-validate-import-mutation":
+			_, _ = w.Write([]byte(`{"validateImport":"imp-1"}`))
+		case "/v3/orgs/org-1/commands/cli-run-import-mutation":
+			_, _ = w.Write([]byte(`{"runImport":"imp-1"}`))
+		case "/v3/orgs/org-1/commands/cli-import-row-errors-query":
+			_, _ = w.Write([]byte(`{"getImport":{"rowErrors":[{"rowIndex":2,"rowId":"r3","stage":"validate","errors":["bad ticker"]}]}}`))
+		case "/v3/orgs/org-1/commands/cli-import-preview-query":
+			_, _ = w.Write([]byte(`{"getImport":{"id":"imp-1","status":"preview-ready","previewLines":[{"index":0,"hasErrors":false,"errors":[],"data":{"id":"txn-1"}}]}}`))
 		default:
-			t.Fatalf("operation = %q", request.OperationName)
+			t.Fatalf("operation = %q", r.URL.Path)
 		}
 	}))
 	defer server.Close()
 
 	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
 	ctx := context.Background()
 	page, err := client.ImportsPage(ctx, "org-1", 0, 25)
 	if err != nil || page.Total != 1 || page.Items[0].ID != "imp-1" {
@@ -108,53 +99,30 @@ func serverURLForRequest(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-func TestImportsPageFallsBackOnlyForMissingSchema(t *testing.T) {
-	pageCalls, listCalls := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			OperationName string `json:"operationName"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&request)
-		switch request.OperationName {
-		case "ImportsPage":
-			pageCalls++
-			_, _ = w.Write([]byte(`{"errors":[{"message":"Cannot query field importsPage"}]}`))
-		case "Imports":
-			listCalls++
-			_, _ = w.Write([]byte(`{"data":{"imports":[{"id":"a"},{"id":"b"},{"id":"c"}]}}`))
-		}
-	}))
-	defer server.Close()
-	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
-	page, err := client.ImportsPage(context.Background(), "org-1", 1, 1)
-	if err != nil || page.Total != 3 || len(page.Items) != 1 || page.Items[0].ID != "b" {
-		t.Fatalf("page=%#v err=%v", page, err)
-	}
-	if pageCalls != 1 || listCalls != 1 {
-		t.Fatalf("pageCalls=%d listCalls=%d", pageCalls, listCalls)
-	}
-}
-
-func TestImportStatusFallsBackWhenPartialCountFieldsAreMissing(t *testing.T) {
+func TestImportsPageDoesNotRetryOrFetchTheFullList(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		var request struct {
-			Query string `json:"query"`
+		body := readCommandBody(t, r)
+		if r.URL.Path != "/v3/orgs/org-1/commands/cli-imports-page-query" || body["offset"] != float64(1) || body["limit"] != float64(5) {
+			t.Errorf("request = %s %v", r.URL.Path, body)
 		}
-		_ = json.NewDecoder(r.Body).Decode(&request)
-		if strings.Contains(request.Query, "rowsImported") {
-			_, _ = w.Write([]byte(`{"errors":[{"message":"Cannot query field rowsImported"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":{"getImport":{"id":"imp-1","status":"failed","importErrors":["boom"]}}}`))
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
 	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
-	record, err := client.Import(context.Background(), "org-1", "imp-1")
-	if err != nil || record.Status != "failed" || calls != 2 {
-		t.Fatalf("record=%#v calls=%d err=%v", record, calls, err)
+	if _, err := client.ImportsPage(context.Background(), "org-1", 1, 5); err == nil || calls != 1 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestImportCommandChecksReceipt(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"runImport":"wrong"}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, func() (string, error) { return "token", nil })
+	if err := client.RunImport(context.Background(), "org-1", "imp-1"); err == nil {
+		t.Fatal("expected mismatched receipt to fail")
 	}
 }

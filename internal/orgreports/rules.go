@@ -13,71 +13,6 @@ import (
 	"github.com/bitwave-io/bitwave-cli/internal/apierr"
 )
 
-const ruleFields = `
-    id name disabled type priority methodId
-    action {
-      ... on DetailedCategorizationAction {
-        lines { valueExtractor assetExtractor lineQualifierExtractor contactId categoryId metadataIds __typename }
-        type ignoreFailPricing isIntercompanyTransfer __typename
-      }
-      ... on IgnoreAction { type __typename }
-      ... on SimpleCategorizationAction { type contactId categoryId feeContactId feeCategoryId ignoreFailPricing __typename }
-      ... on InternalTransferCategorizationAction {
-        type internalFeeContactId: feeContactId internalFeeCategoryId: feeCategoryId ignoreFailPricing __typename
-      }
-      ... on SimpleSplitCategorizationAction {
-        type
-        splits { ... on PercentageSplit { percentage contactId categoryId __typename } __typename }
-        feeSplits { ... on PercentageSplit { percentage contactId categoryId __typename } __typename }
-        __typename
-      }
-      ... on TradeCategorizationAction { type tradeFeeContactId: feeContactId ignoreFailPricing __typename }
-      ... on DeFiCategorizationAction { type deFiFeeContactId: feeContactId deFiWalletId __typename }
-      ... on IntercompanyTransferCategorizationAction {
-        type intercompanyFeeContactId: feeContactId intercompanyFeeCategoryId: feeCategoryId
-        disposedCategoryId disposedContactId acquiredCategoryId acquiredContactId ignoreFailPricing __typename
-      }
-      __typename
-    }
-    coin description memo fromAddress toAddress
-    valueRules { comparison value }
-    afterDateSEC beforeDateSEC walletId direction autoReconcile collapseValues
-    autoCategorizeFee multiToken accountingConnectionId includesCurrency allowMismatch
-    metadataRule { operator metadata { key value __typename } txnRecordRule __typename }
-    __typename
-`
-
-const rulesQuery = `query rules($orgId: ID!) {
-  rules(orgId: $orgId) {` + ruleFields + `}
-}`
-
-const ruleQuery = `query rule($orgId: ID!, $ruleId: ID!) {
-  rule(orgId: $orgId, ruleId: $ruleId) {` + ruleFields + `}
-}`
-
-const rulesPageQuery = `query rulesPaginated($orgId: ID!, $pageLimit: Int, $paginationToken: String) {
-  rulesPaginated(orgId: $orgId, pageLimit: $pageLimit, paginationTokenOpt: $paginationToken) {
-    items {` + ruleFields + `}
-    nextPageToken
-  }
-}`
-
-const createRuleMutation = `mutation CreateRule($orgId: ID!, $rule: Rule!) {
-  createRule(orgId: $orgId, rule: $rule) { success errors }
-}`
-
-const updateRuleMutation = `mutation UpdateRule($orgId: ID!, $ruleId: ID!, $rule: Rule!) {
-  updateRule(orgId: $orgId, ruleId: $ruleId, rule: $rule) { success errors }
-}`
-
-const toggleRuleMutation = `mutation ToggleRuleStatus($orgId: ID!, $ruleId: ID!, $disabled: Boolean!) {
-  toggleRuleStatus(orgId: $orgId, ruleId: $ruleId, disabled: $disabled)
-}`
-
-const deleteRuleMutation = `mutation DeleteRule($orgId: ID!, $ruleId: ID!) {
-  deleteRule(orgId: $orgId, ruleId: $ruleId)
-}`
-
 type RuleCreateResult struct {
 	Success bool            `json:"success"`
 	Errors  json.RawMessage `json:"errors,omitempty"`
@@ -88,140 +23,63 @@ type RulesPage struct {
 	NextPageToken string            `json:"nextPageToken,omitempty"`
 }
 
-type graphQLError struct {
-	Message string `json:"message"`
-}
-
 func (c *Client) Rules(ctx context.Context, orgID string) ([]json.RawMessage, error) {
-	request := map[string]any{
-		"operationName": "rules",
-		"query":         rulesQuery,
-		"variables":     map[string]any{"orgId": orgID},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesQueryURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			Rules []json.RawMessage `json:"rules"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Rules []json.RawMessage `json:"rules"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode rules response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-rules-query", map[string]any{}, &response); err != nil {
 		return nil, err
 	}
-	return response.Data.Rules, nil
+	return response.Rules, nil
 }
 
 func (c *Client) Rule(ctx context.Context, orgID, ruleID string) (json.RawMessage, error) {
-	request := map[string]any{
-		"operationName": "rule", "query": ruleQuery,
-		"variables": map[string]any{"orgId": orgID, "ruleId": ruleID},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesQueryURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			Rule json.RawMessage `json:"rule"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Rule json.RawMessage `json:"rule"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode rule response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-rule-query", map[string]any{"ruleId": ruleID}, &response); err != nil {
 		return nil, err
 	}
-	if len(response.Data.Rule) == 0 || string(response.Data.Rule) == "null" {
+	if len(response.Rule) == 0 || string(response.Rule) == "null" {
 		return nil, fmt.Errorf("rule %q was not found", ruleID)
 	}
-	return response.Data.Rule, nil
+	return response.Rule, nil
 }
 
 func (c *Client) RulesPage(ctx context.Context, orgID string, pageLimit int, paginationToken string) (*RulesPage, error) {
-	request := map[string]any{
-		"operationName": "rulesPaginated", "query": rulesPageQuery,
-		"variables": map[string]any{"orgId": orgID, "pageLimit": pageLimit, "paginationToken": paginationToken},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesQueryURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			Page RulesPage `json:"rulesPaginated"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Page RulesPage `json:"rulesPaginated"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode paginated rules response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-rules-page-query", map[string]any{"pageLimit": pageLimit, "paginationToken": paginationToken}, &response); err != nil {
 		return nil, err
 	}
-	return &response.Data.Page, nil
+	return &response.Page, nil
 }
 
 func (c *Client) CreateRule(ctx context.Context, orgID string, rule json.RawMessage) (*RuleCreateResult, error) {
-	request := map[string]any{
-		"operationName": "CreateRule",
-		"query":         createRuleMutation,
-		"variables":     map[string]any{"orgId": orgID, "rule": rule},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			CreateRule RuleCreateResult `json:"createRule"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		CreateRule RuleCreateResult `json:"createRule"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode create rule response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-create-rule-mutation", map[string]any{"rule": rule}, &response); err != nil {
 		return nil, err
 	}
-	if !response.Data.CreateRule.Success {
-		return &response.Data.CreateRule, fmt.Errorf("create rule was rejected: %s", strings.TrimSpace(string(response.Data.CreateRule.Errors)))
+	if !response.CreateRule.Success {
+		return &response.CreateRule, fmt.Errorf("create rule was rejected: %s", strings.TrimSpace(string(response.CreateRule.Errors)))
 	}
-	return &response.Data.CreateRule, nil
+	return &response.CreateRule, nil
 }
 
 func (c *Client) UpdateRule(ctx context.Context, orgID, ruleID string, rule json.RawMessage) (*RuleCreateResult, error) {
-	request := map[string]any{
-		"operationName": "UpdateRule",
-		"query":         updateRuleMutation,
-		"variables":     map[string]any{"orgId": orgID, "ruleId": ruleID, "rule": rule},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			UpdateRule RuleCreateResult `json:"updateRule"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		UpdateRule RuleCreateResult `json:"updateRule"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode update rule response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-update-rule-mutation", map[string]any{"ruleId": ruleID, "rule": rule}, &response); err != nil {
 		return nil, err
 	}
-	if !response.Data.UpdateRule.Success {
-		return &response.Data.UpdateRule, fmt.Errorf("update rule was rejected: %s", strings.TrimSpace(string(response.Data.UpdateRule.Errors)))
+	if !response.UpdateRule.Success {
+		return &response.UpdateRule, fmt.Errorf("update rule was rejected: %s", strings.TrimSpace(string(response.UpdateRule.Errors)))
 	}
-	return &response.Data.UpdateRule, nil
+	return &response.UpdateRule, nil
 }
 
 // RulesRunStart is sync-coordinator's answer to invoking the organization's
@@ -240,11 +98,6 @@ type RulesRunStart struct {
 // overrideHeartbeat=true cancels an in-flight run for the job and bypasses
 // the heartbeat guard, so an explicit request starts a run even shortly
 // after the last one finished (the web apps send the same).
-//
-// The GraphQL runRulesForOrg mutation is deliberately not used: it is served
-// by whichever api-svc the GraphQL route reaches, and on some hosts that is a
-// legacy api-svc with the rules engine disabled, which accepts the mutation
-// and never runs anything.
 func RulesRunInvokePath(orgID string) string {
 	return "/v3/orgs/" + url.PathEscape(orgID) + "/jobs/api-svc-rules/rules-workflow/" + url.PathEscape(RulesRunJobID(orgID)) + "/invoke?overrideHeartbeat=true"
 }
@@ -312,54 +165,26 @@ func explainBulkRulesRefusal(err error) error {
 }
 
 func (c *Client) ToggleRule(ctx context.Context, orgID, ruleID string, disabled bool) error {
-	request := map[string]any{
-		"operationName": "ToggleRuleStatus", "query": toggleRuleMutation,
-		"variables": map[string]any{"orgId": orgID, "ruleId": ruleID, "disabled": disabled},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return err
-	}
 	var response struct {
-		Data struct {
-			Success bool `json:"toggleRuleStatus"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Success bool `json:"toggleRuleStatus"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return fmt.Errorf("decode toggle rule response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-toggle-rule-mutation", map[string]any{"ruleId": ruleID, "disabled": disabled}, &response); err != nil {
 		return err
 	}
-	if !response.Data.Success {
+	if !response.Success {
 		return fmt.Errorf("toggle rule was rejected")
 	}
 	return nil
 }
 
 func (c *Client) DeleteRule(ctx context.Context, orgID, ruleID string) error {
-	request := map[string]any{
-		"operationName": "DeleteRule", "query": deleteRuleMutation,
-		"variables": map[string]any{"orgId": orgID, "ruleId": ruleID},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return err
-	}
 	var response struct {
-		Data struct {
-			Success bool `json:"deleteRule"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Success bool `json:"deleteRule"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return fmt.Errorf("decode delete rule response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-delete-rule-mutation", map[string]any{"ruleId": ruleID}, &response); err != nil {
 		return err
 	}
-	if !response.Data.Success {
+	if !response.Success {
 		return fmt.Errorf("delete rule was rejected")
 	}
 	return nil
@@ -375,15 +200,4 @@ func (c *Client) ValidateRule(ctx context.Context, orgID, transactionID, ruleID 
 		return nil, fmt.Errorf("rule validation response was not valid JSON")
 	}
 	return json.RawMessage(data), nil
-}
-
-func graphqlErrors(items []graphQLError) error {
-	if len(items) == 0 {
-		return nil
-	}
-	messages := make([]string, 0, len(items))
-	for _, item := range items {
-		messages = append(messages, item.Message)
-	}
-	return &apierr.GraphQLError{Messages: messages}
 }

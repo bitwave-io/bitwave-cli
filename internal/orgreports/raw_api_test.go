@@ -46,18 +46,18 @@ func TestRawEndpointSelectsServiceOrigins(t *testing.T) {
 	tests := map[string]string{
 		APIServiceCore:     "https://api.bitwave.io/v3/orgs/one",
 		APIServiceAPI2:     "https://api2.bitwave.io/v2/orgs/one/rate-tables",
-		APIServiceApp:      "https://api.bitwave.io/graphql",
+		APIServiceApp:      "https://api.bitwave.io/v3/orgs/one/commands/cli-org-wallets-query",
 		APIServicePlatform: "https://api4.bitwave.io/orgs/one",
-		APIServiceReports:  "https://api4.bitwave.io/graphql-reports",
+		APIServiceReports:  "https://api4.bitwave.io/reports/view",
 		// The retired transactions host must never be dialed; the gateway serves its paths.
 		APIServiceTransactions: "https://api.bitwave.io/orgs/one/lookups",
 	}
 	paths := map[string]string{
 		APIServiceCore:         "/v3/orgs/one",
 		APIServiceAPI2:         "/v2/orgs/one/rate-tables",
-		APIServiceApp:          "/graphql",
+		APIServiceApp:          "/v3/orgs/one/commands/cli-org-wallets-query",
 		APIServicePlatform:     "/orgs/one",
-		APIServiceReports:      "/graphql-reports",
+		APIServiceReports:      "/reports/view",
 		APIServiceTransactions: "/orgs/one/lookups",
 	}
 	for service, want := range tests {
@@ -117,5 +117,31 @@ func TestRawRequestBytesPreservesBodyAndHeaders(t *testing.T) {
 	}
 	if string(data) != "ok" {
 		t.Fatalf("response = %q", data)
+	}
+}
+
+func readCommandBody(t *testing.T, r *http.Request) map[string]any {
+	t.Helper()
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Errorf("decode command body: %v", err)
+	}
+	if r.Method != http.MethodPost || !strings.HasPrefix(r.URL.Path, "/v3/orgs/org-1/commands/") || body == nil {
+		t.Errorf("request = %s %s %v", r.Method, r.URL.Path, body)
+	}
+	for _, key := range []string{"orgId", "operationName", "query", "variables"} {
+		if _, ok := body[key]; ok {
+			t.Errorf("unexpected %s in request: %v", key, body)
+		}
+	}
+	return body
+}
+
+func TestRawEndpointRejectsRetiredRoutes(t *testing.T) {
+	client := New("https://api.bitwave.io", nil)
+	for _, path := range []string{"/graphql", "/graphql-reports", "/GRAPHQL/", "/%67raphql", "graphql?x=1", "/v3/../graphql"} {
+		if _, err := client.RawEndpoint(APIServiceCore, path); err == nil {
+			t.Errorf("accepted %s", path)
+		}
 	}
 }

@@ -74,10 +74,10 @@ func newReportsClient(ctx context.Context, org string) *orgreports.Client {
 		c.TransactionsURL = strings.TrimRight(o.TransactionsBaseURL, "/")
 	}
 	if o.AppBaseURL != "" {
-		c.RulesMutationURL = strings.TrimRight(o.AppBaseURL, "/") + "/graphql"
+		c.AppURL = strings.TrimRight(o.AppBaseURL, "/")
 	}
 	if o.ReportsBaseURL != "" {
-		c.RulesQueryURL = strings.TrimRight(o.ReportsBaseURL, "/") + "/graphql-reports"
+		c.ReportsURL = strings.TrimRight(o.ReportsBaseURL, "/")
 	}
 	return c
 }

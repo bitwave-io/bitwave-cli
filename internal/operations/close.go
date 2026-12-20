@@ -490,9 +490,18 @@ func closeMutationResolved(cmd *op.Call, f closeMutationFlags, orgID, operation,
 	if err != nil {
 		return err
 	}
-	// GraphQL refuses a mutation with HTTP 200 and an errors array.
-	if path == "/graphql" {
-		if err := graphqlResponseError(data); err != nil {
+	// Keep the existing CLI output contract for scripts that read data.updateOrg.
+	if operation == "set-hard-close-date" {
+		var result struct {
+			Org struct {
+				ID string `json:"id"`
+			} `json:"updateOrg"`
+		}
+		if err := json.Unmarshal(data, &result); err != nil || result.Org.ID != orgID {
+			return errors.New("hard-close update was not confirmed. Read the current lock before retrying")
+		}
+		data, err = json.Marshal(map[string]any{"data": result})
+		if err != nil {
 			return err
 		}
 	}

@@ -292,11 +292,11 @@ func expectedImportRequests(mode string, rows int) []importRequestPlan {
 		return []importRequestPlan{{Method: "POST", Path: "/txns/orgs/{org}/transactions?immediate=true", Count: count, Description: "create canonical transactions in batches"}}
 	}
 	return []importRequestPlan{
-		{Method: "POST", Path: "/graphql createImport", Count: 1, Description: "create import-history record"},
+		{Method: "POST", Path: "/v3/orgs/{org}/commands/cli-create-import-mutation", Count: 1, Description: "create import-history record"},
 		{Method: "PUT", Path: "signed upload URL", Count: 1, Description: "upload CSV without bearer authentication"},
-		{Method: "POST", Path: "/graphql validateImport", Count: 1, Description: "start validation"},
-		{Method: "POST", Path: "/graphql runImport", Count: 1, Description: "run only after validation passes"},
-		{Method: "POST", Path: "/graphql getImport", Count: 2, Description: "minimum status polls; actual count depends on processing time"},
+		{Method: "POST", Path: "/v3/orgs/{org}/commands/cli-validate-import-mutation", Count: 1, Description: "start validation"},
+		{Method: "POST", Path: "/v3/orgs/{org}/commands/cli-run-import-mutation", Count: 1, Description: "run only after validation passes"},
+		{Method: "POST", Path: "/v3/orgs/{org}/commands/cli-import-status-query", Count: 2, Description: "minimum status polls; actual count depends on processing time"},
 	}
 }
 

@@ -84,6 +84,16 @@ func TestImportTransactionsDryRunIsOneApprovalWorkflow(t *testing.T) {
 	if !ok || len(steps) != 4 {
 		t.Fatalf("steps = %#v", request["steps"])
 	}
+	for index, command := range map[int]string{0: "cli-create-import-mutation", 2: "cli-validate-import-mutation", 3: "cli-run-import-mutation"} {
+		step, _ := steps[index].(map[string]any)
+		body, _ := step["body"].(map[string]any)
+		if step["method"] != "POST" || step["path"] != "/v3/orgs/org-1/commands/"+command || body == nil || body["orgId"] != nil {
+			t.Fatalf("step %d = %#v", index, step)
+		}
+		if index > 0 && body["id"] != "<importId>" {
+			t.Fatalf("missing import id in step %d", index)
+		}
+	}
 	if strings.Contains(out.String(), filepath.Dir(file)) {
 		t.Fatalf("dry-run leaked absolute local path: %s", out.String())
 	}
@@ -199,33 +209,27 @@ func TestImportTransactionsEndToEnd(t *testing.T) {
 			uploaded = true
 			return
 		}
-		if r.URL.Path != "/graphql" || r.Header.Get("Authorization") != "Bearer token" {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer token" {
 			http.NotFound(w, r)
 			return
 		}
-		var request struct {
-			OperationName string `json:"operationName"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		switch request.OperationName {
-		case "CreateImport":
-			_, _ = w.Write([]byte(`{"data":{"createImport":{"id":"imp-1","fileUploadUrl":"http://` + r.Host + `/upload?secret=hidden"}}}`))
-		case "ValidateImport":
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-create-import-mutation":
+			_, _ = w.Write([]byte(`{"createImport":{"id":"imp-1","fileUploadUrl":"http://` + r.Host + `/upload?secret=hidden"}}`))
+		case "/v3/orgs/org-1/commands/cli-validate-import-mutation":
 			validated = true
-			_, _ = w.Write([]byte(`{"data":{"validateImport":"imp-1"}}`))
-		case "RunImport":
+			_, _ = w.Write([]byte(`{"validateImport":"imp-1"}`))
+		case "/v3/orgs/org-1/commands/cli-run-import-mutation":
 			ran = true
-			_, _ = w.Write([]byte(`{"data":{"runImport":"imp-1"}}`))
-		case "GetImport":
+			_, _ = w.Write([]byte(`{"runImport":"imp-1"}`))
+		case "/v3/orgs/org-1/commands/cli-import-status-query":
 			status := "ready-to-import"
 			if ran {
 				status = "completed"
 			}
-			_, _ = w.Write([]byte(`{"data":{"getImport":{"id":"imp-1","status":"` + status + `","rowErrorCount":{"validate":0,"run":0}}}}`))
+			_, _ = w.Write([]byte(`{"getImport":{"id":"imp-1","status":"` + status + `","rowErrorCount":{"validate":0,"run":0}}}`))
 		default:
-			t.Fatalf("operation = %s", request.OperationName)
+			t.Fatalf("operation = %s", r.URL.Path)
 		}
 	}))
 	defer server.Close()
@@ -262,18 +266,14 @@ func TestImportTransactionsStopsOnValidationErrors(t *testing.T) {
 		if r.URL.Path == "/upload" {
 			return
 		}
-		var request struct {
-			OperationName string `json:"operationName"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&request)
-		switch request.OperationName {
-		case "CreateImport":
-			_, _ = w.Write([]byte(`{"data":{"createImport":{"id":"imp-bad","fileUploadUrl":"http://` + r.Host + `/upload"}}}`))
-		case "ValidateImport":
-			_, _ = w.Write([]byte(`{"data":{"validateImport":"imp-bad"}}`))
-		case "GetImport":
-			_, _ = w.Write([]byte(`{"data":{"getImport":{"id":"imp-bad","status":"validation-failed","rowErrorCount":{"validate":2,"run":0}}}}`))
-		case "RunImport":
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-create-import-mutation":
+			_, _ = w.Write([]byte(`{"createImport":{"id":"imp-bad","fileUploadUrl":"http://` + r.Host + `/upload"}}`))
+		case "/v3/orgs/org-1/commands/cli-validate-import-mutation":
+			_, _ = w.Write([]byte(`{"validateImport":"imp-bad"}`))
+		case "/v3/orgs/org-1/commands/cli-import-status-query":
+			_, _ = w.Write([]byte(`{"getImport":{"id":"imp-bad","status":"validation-failed","rowErrorCount":{"validate":2,"run":0}}}`))
+		case "/v3/orgs/org-1/commands/cli-run-import-mutation":
 			runCalled = true
 		}
 	}))

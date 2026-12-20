@@ -1,7 +1,6 @@
 bitwave_accounts account={"type":"string"} arguments={"items":{"type":"string"},"type":"array"} required=<nil> endpoints=[]
 bitwave_acct_add arguments={"items":{"type":"string"},"maxItems":1,"minItems":1,"type":"array"} note={"type":"string"} type={"type":"string"} required=[arguments] endpoints=[]
 bitwave_acct_list arguments={"items":{"type":"string"},"type":"array"} required=<nil> endpoints=[]
-bitwave_api_graphql arguments={"items":{"type":"string"},"type":"array"} dry-run={"type":"boolean"} operation={"type":"string"} org={"type":"string"} out={"type":"string"} query={"type":"string"} query-file={"type":"string"} service={"type":"string"} variables={"type":"string"} yes={"type":"boolean"} required=<nil> endpoints=[]
 bitwave_api_request arguments={"items":{"type":"string"},"maxItems":2,"minItems":2,"type":"array"} body-file={"type":"string"} content-type={"type":"string"} data={"type":"string"} dry-run={"type":"boolean"} header={"items":{"type":"string"},"type":"array"} input={"type":"string"} org={"type":"string"} out={"type":"string"} query={"items":{"type":"string"},"type":"array"} read-only={"type":"boolean"} service={"type":"string"} yes={"type":"boolean"} required=[arguments] endpoints=[]
 bitwave_bal account={"type":"string"} arguments={"items":{"type":"string"},"maxItems":1,"minItems":0,"type":"array"} cleared={"type":"boolean"} from={"type":"string"} to={"type":"string"} required=<nil> endpoints=[]
 bitwave_cleared arguments={"items":{"type":"string"},"type":"array"} required=<nil> endpoints=[]

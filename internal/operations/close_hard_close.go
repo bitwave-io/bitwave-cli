@@ -46,13 +46,12 @@ YYYY-MM-DD. Requires --yes and supports --dry-run.`,
 			if strings.TrimSpace(endDate) == "" {
 				return errors.New("--end-date is required")
 			}
-			query := `mutation updateOrg($orgId: ID!, $hardCloseDate: String!) { updateOrg(orgId: $orgId, hardCloseDate: $hardCloseDate) { id } }`
 			orgID, err := resolveReportOrg(cmd.Context(), f.orgID)
 			if err != nil {
 				return err
 			}
-			payload := map[string]any{"query": query, "variables": map[string]any{"orgId": orgID, "hardCloseDate": endDate}}
-			return closeMutationResolved(cmd, f, orgID, "set-hard-close-date", orgreports.APIServiceApp, http.MethodPost, "/graphql", payload, nil)
+			payload := map[string]any{"hardCloseDate": endDate}
+			return closeMutationResolved(cmd, f, orgID, "set-hard-close-date", orgreports.APIServiceApp, http.MethodPost, orgreports.CommandPath(orgID, "cli-update-org"), payload, nil)
 		},
 	}
 	addCloseMutationFlags(cmd, &f)
@@ -72,8 +71,6 @@ type hardCloseStatus struct {
 	CutoffTime    string  `json:"cutoffTime,omitempty"`
 	LockedThrough string  `json:"lockedThrough"`
 }
-
-const gqlHardCloseGet = `query HardCloseGet($orgId: ID!, $allowCache: Boolean) { org(id: $orgId, allowCache: $allowCache) { id timezone cutoffTime hardCloseDate } }`
 
 func newCloseHardGetCmd() *op.Definition {
 	var orgID string
@@ -97,34 +94,22 @@ end date; ` + "`bitwave close hard-close`" + ` sets it.`,
 				return err
 			}
 			// Uncached: a lock moved moments ago must read as moved.
-			body, err := json.Marshal(map[string]any{
-				"query":     gqlHardCloseGet,
-				"variables": map[string]any{"orgId": resolved, "allowCache": false},
-			})
-			if err != nil {
-				return err
-			}
 			client := newReportsClient(cmd.Context(), resolved)
-			data, err := client.RawRequestBytes(cmd.Context(), orgreports.APIServiceApp, http.MethodPost, "/graphql", body, nil)
+			data, err := client.RawRequest(cmd.Context(), orgreports.APIServiceApp, http.MethodPost, orgreports.CommandPath(resolved, "cli-hard-close-get"), map[string]any{"allowCache": false})
 			if err != nil {
-				return err
-			}
-			if err := graphqlResponseError(data); err != nil {
 				return err
 			}
 			var response struct {
-				Data struct {
-					Org *struct {
-						Timezone      string  `json:"timezone"`
-						CutoffTime    *string `json:"cutoffTime"`
-						HardCloseDate *string `json:"hardCloseDate"`
-					} `json:"org"`
-				} `json:"data"`
+				Org *struct {
+					Timezone      string  `json:"timezone"`
+					CutoffTime    *string `json:"cutoffTime"`
+					HardCloseDate *string `json:"hardCloseDate"`
+				} `json:"org"`
 			}
 			if err := json.Unmarshal(data, &response); err != nil {
 				return fmt.Errorf("decode organization: %w", err)
 			}
-			org := response.Data.Org
+			org := response.Org
 			if org == nil {
 				return fmt.Errorf("organization %s was not returned", resolved)
 			}

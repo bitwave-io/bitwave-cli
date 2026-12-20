@@ -13,8 +13,8 @@ import (
 func pricingOperations() []adminOperation {
 	return []adminOperation{
 		// Pricing history and token discovery.
-		pricingGraphQL("history", "available-tokens", "tokens", "List tokens available in pricing history", gqlPricingAvailableTokens),
-		withInput(pricingGraphQL("history", "historic-prices", "history", "Query paginated historic prices and pricing steps", gqlHistoricPrices)),
+		adminCommandOperation("history", "available-tokens", "tokens", "List tokens available in pricing history", cmdPricingAvailableTokens),
+		withInput(adminCommandOperation("history", "historic-prices", "history", "Query paginated historic prices and pricing steps", cmdHistoricPrices)),
 		withService(withQuery(pricingREST("history", "transaction-token-lookups", "token-lookups", "List or search transaction token tickers", http.MethodGet, "/orgs/{org}/lookups"), "fieldName=amountCurrencyName"), orgreports.APIServiceTransactions),
 		withInput(pricingREST("history", "pricing-report-export", "export", "Export pricing history", http.MethodPost, "/orgs/{org}/pricing-report")),
 		withInput(pricingREST("history", "price-cache-clear", "cache-clear", "Clear failed or selected pricing history", http.MethodDelete, "/orgs/{org}/cache-clear")),
@@ -23,11 +23,11 @@ func pricingOperations() []adminOperation {
 		pricingREST("history", "transaction-price", "price-transaction TRANSACTION_ID", "Price or reprice one transaction", http.MethodPost, "/orgs/{org}/transactions/{transactionId}/price", "transactionId"),
 
 		// Pricing rules, including the default rule and audit history.
-		pricingGraphQL("rules", "pricing-rules-list", "list", "List asset-specific pricing rules", gqlPricingRulesList),
-		pricingGraphQL("rules", "default-pricing-rule-get", "default", "Get the organization default pricing rule", gqlDefaultPricingRule),
-		withInput(pricingGraphQL("rules", "pricing-rule-create", "create", "Create an asset-specific pricing rule", gqlPricingRuleCreate)),
-		withInput(pricingGraphQL("rules", "pricing-rule-update", "update", "Update, archive, or restore a pricing rule", gqlPricingRuleUpdate)),
-		withInput(pricingGraphQL("rules", "default-pricing-rule-create", "default-create", "Create or replace the default pricing rule", gqlDefaultPricingRuleCreate)),
+		adminCommandOperation("rules", "pricing-rules-list", "list", "List asset-specific pricing rules", cmdPricingRulesList),
+		adminCommandOperation("rules", "default-pricing-rule-get", "default", "Get the organization default pricing rule", cmdDefaultPricingRule),
+		withInput(adminCommandOperation("rules", "pricing-rule-create", "create", "Create an asset-specific pricing rule", cmdPricingRuleCreate)),
+		withInput(adminCommandOperation("rules", "pricing-rule-update", "update", "Update, archive, or restore a pricing rule", cmdPricingRuleUpdate)),
+		withInput(adminCommandOperation("rules", "default-pricing-rule-create", "default-create", "Create or replace the default pricing rule", cmdDefaultPricingRuleCreate)),
 		pricingREST("rules", "pricing-rule-audit-log", "audit RULE_ID", "Get a pricing rule's audit history", http.MethodGet, "/orgs/{org}/pricing-directives/{ruleId}/audit-log", "ruleId"),
 
 		// Pricing contexts and routes.
@@ -61,10 +61,6 @@ func pricingREST(area, name, use, short, method, path string, args ...string) ad
 	operation := adminRESTOperation(area, name, use, short, method, path)
 	operation.ArgumentNames = args
 	return operation
-}
-
-func pricingGraphQL(area, name, use, short, document string) adminOperation {
-	return withService(adminGraphQLOperation(area, name, use, short, document), orgreports.APIServicePlatform)
 }
 
 func newOrgPricingCmd() *op.Definition {
@@ -129,12 +125,10 @@ func newOrgPricingCapabilitiesCmd() *op.Definition {
 	return cmd
 }
 
-const gqlPricingAvailableTokens = `query PricingCLIAvailableTokens($orgId: ID!) { availableTokens(orgId: $orgId) }`
-const gqlHistoricPrices = `query PricingCLIHistoricPrices($orgId: ID!, $coin: String!, $fromTimestampSec: Int, $toTimestampSec: Int, $pageSize: Int, $pageToken: String) { historicPrices(orgId: $orgId, coin: $coin, fromTimestampSec: $fromTimestampSec, toTimestampSec: $toTimestampSec, pageSize: $pageSize, pageToken: $pageToken) { hasMore nextPageToken prices { ... on HistoricPriceSuccess { timestampSEC status price { type ... on PriceDetailCandlestick { price open close high low volume } ... on PriceDetailOverride { price } ... on PriceDetailCoarseGrain { price } } steps { detail description source type } } ... on HistoricPriceFailure { timestampSEC status steps { detail description source type } } } } }`
-const gqlPricingRuleFields = `id assetId ticker isValid invalidReason priority application action { type price sourceOrdering { type exchange fiatToCoinTickerMapping conversionAssetTicker conversionPricingDirective { type price source { type exchange fiatToCoinTickerMapping } } rateTableId sourceLocatorId sourceLocator } overrideTicker percentage } fromSEC toSEC`
-const gqlDefaultPricingRuleFields = `methodology resolution action { type price sourceOrdering { type exchange fiatToCoinTickerMapping rateTableId sourceLocatorId sourceLocator } }`
-const gqlPricingRulesList = `query PricingCLIRules($orgId: ID!) { pricingRules(orgId: $orgId) { ` + gqlPricingRuleFields + ` } }`
-const gqlDefaultPricingRule = `query PricingCLIDefaultRule($orgId: ID!) { defaultPricingRule(orgId: $orgId) { ` + gqlDefaultPricingRuleFields + ` } }`
-const gqlPricingRuleCreate = `mutation PricingCLIRuleCreate($orgId: ID!, $rule: PricingRuleInput!) { createPricingRule(orgId: $orgId, rule: $rule) { success errors } }`
-const gqlPricingRuleUpdate = `mutation PricingCLIRuleUpdate($orgId: ID!, $rule: PricingRuleInput!) { updatePricingRule(orgId: $orgId, rule: $rule) { success errors } }`
-const gqlDefaultPricingRuleCreate = `mutation PricingCLIDefaultRuleCreate($orgId: ID!, $rule: DefaultPricingRuleInput!) { createDefaultPricingRule(orgId: $orgId, rule: $rule) { success errors } }`
+const cmdPricingAvailableTokens = "cli-pricing-available-tokens"
+const cmdHistoricPrices = "cli-historic-prices"
+const cmdPricingRulesList = "cli-pricing-rules-list"
+const cmdDefaultPricingRule = "cli-default-pricing-rule"
+const cmdPricingRuleCreate = "cli-pricing-rule-create"
+const cmdPricingRuleUpdate = "cli-pricing-rule-update"
+const cmdDefaultPricingRuleCreate = "cli-default-pricing-rule-create"

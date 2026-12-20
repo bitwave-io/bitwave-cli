@@ -112,23 +112,21 @@ func TestTransactionMutationContracts(t *testing.T) {
 				t.Fatalf("body = %#v", body)
 			}
 			_, _ = w.Write([]byte(`{"transactions":[{"transactionId":"txn-created"}]}`))
-		case "/graphql":
+		case "/v3/orgs/org-1/commands/cli-create-internal-transfer":
 			if r.Method != http.MethodPost {
 				t.Fatalf("method = %s", r.Method)
 			}
 			var body struct {
-				Variables struct {
-					OrgID string                `json:"orgId"`
-					Input InternalTransferInput `json:"input"`
-				} `json:"variables"`
+				OrgID string                `json:"orgId"`
+				Input InternalTransferInput `json:"input"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Variables.OrgID != "org-1" || body.Variables.Input.FromWalletID != "wallet-a" {
+			if body.OrgID != "" || body.Input.FromWalletID != "wallet-a" {
 				t.Fatalf("body = %#v", body)
 			}
-			_, _ = w.Write([]byte(`{"data":{"createInternalTransfer":{"id":"txn-transfer"}}}`))
+			_, _ = w.Write([]byte(`{"createInternalTransfer":{"id":"txn-transfer"}}`))
 		case "/org/org-1/categories":
 			if r.Method == http.MethodPost {
 				var body CreateChartAccountInput
@@ -254,40 +252,30 @@ func TestCreateTransactionLeavesCurrencyTypeImplicit(t *testing.T) {
 
 func TestAccountingResourceMutationContracts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			OperationName string         `json:"operationName"`
-			Variables     map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		if request.Variables["orgId"] != "org-1" {
-			t.Fatalf("variables = %#v", request.Variables)
-		}
-		switch request.OperationName {
-		case "UpdateContact":
-			contact, ok := request.Variables["contact"].(map[string]any)
+		body := readCommandBody(t, r)
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-update-contact":
+			contact, ok := body["contact"].(map[string]any)
 			if !ok || contact["id"] != "contact-1" || contact["enabled"] != false {
-				t.Fatalf("contact = %#v", request.Variables["contact"])
+				t.Fatalf("contact = %#v", body["contact"])
 			}
-			_, _ = w.Write([]byte(`{"data":{"updateContact":{"id":"contact-1","name":"Vendor","enabled":false}}}`))
-		case "DisableContacts":
-			_, _ = w.Write([]byte(`{"data":{"disableContacts":{"success":true}}}`))
-		case "UpdateCategory":
-			if request.Variables["id"] != "cat-1" || request.Variables["enabled"] != false {
-				t.Fatalf("variables = %#v", request.Variables)
+			_, _ = w.Write([]byte(`{"updateContact":{"id":"contact-1","name":"Vendor","enabled":false}}`))
+		case "/v3/orgs/org-1/commands/cli-disable-contacts":
+			_, _ = w.Write([]byte(`{"disableContacts":{"success":true}}`))
+		case "/v3/orgs/org-1/commands/cli-update-category":
+			if body["id"] != "cat-1" || body["enabled"] != false {
+				t.Fatalf("variables = %#v", body)
 			}
-			_, _ = w.Write([]byte(`{"data":{"updateCategory":{"id":"cat-1","name":"Revenue","enabled":false}}}`))
-		case "DisableCategories":
-			_, _ = w.Write([]byte(`{"data":{"disableCategories":{"success":true}}}`))
+			_, _ = w.Write([]byte(`{"updateCategory":{"id":"cat-1","name":"Revenue","enabled":false}}`))
+		case "/v3/orgs/org-1/commands/cli-disable-categories":
+			_, _ = w.Write([]byte(`{"disableCategories":{"success":true}}`))
 		default:
-			t.Fatalf("operation = %q", request.OperationName)
+			t.Fatalf("operation = %q", r.URL.Path)
 		}
 	}))
 	defer srv.Close()
 
 	client := New(srv.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = srv.URL
 	ctx := context.Background()
 	contact, err := client.UpdateContact(ctx, "org-1", json.RawMessage(`{"id":"contact-1","enabled":false}`))
 	if err != nil || !json.Valid(contact) {

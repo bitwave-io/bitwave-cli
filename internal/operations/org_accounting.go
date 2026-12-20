@@ -142,7 +142,7 @@ func newOrgAccountingContactCreateCmd() *op.Definition {
 				return mutationError(cmd, operation, f.jsonOutput, err)
 			}
 			if f.dryRun {
-				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: input})
+				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: commandPreview(orgID, "cli-create-contact", map[string]any{"contact": input})})
 			}
 			if !f.yes {
 				return mutationError(cmd, operation, f.jsonOutput, op.NewConfirmationRequired("refusing to change the organization without --yes"))
@@ -210,7 +210,7 @@ func runContactUpdate(cmd *op.Call, f transactionMutationFlags, operation string
 		return mutationError(cmd, operation, f.jsonOutput, err)
 	}
 	if f.dryRun {
-		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: body})
+		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: commandPreview(orgID, "cli-update-contact", map[string]any{"contact": body})})
 	}
 	if !f.yes {
 		return mutationError(cmd, operation, f.jsonOutput, op.NewConfirmationRequired("refusing to change the organization without --yes"))
@@ -374,7 +374,7 @@ func newOrgAccountingCategoryToggleCmd(name string, enabled bool) *op.Definition
 		}
 		request := map[string]any{"id": args[0], "enabled": enabled}
 		if f.dryRun {
-			return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: request})
+			return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: commandPreview(orgID, "cli-update-category", request)})
 		}
 		if !f.yes {
 			return mutationError(cmd, operation, f.jsonOutput, op.NewConfirmationRequired("refusing to change the organization without --yes"))
@@ -409,7 +409,11 @@ func runDisableAllAccountingResources(cmd *op.Call, f transactionMutationFlags, 
 	}
 	request := map[string]any{"resource": resource, "all": true}
 	if f.dryRun {
-		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: request})
+		command := "cli-disable-categories"
+		if resource == "contacts" {
+			command = "cli-disable-contacts"
+		}
+		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: commandPreview(orgID, command, map[string]any{})})
 	}
 	if !f.yes {
 		return mutationError(cmd, operation, f.jsonOutput, op.NewConfirmationRequired("refusing to disable all resources without --yes"))

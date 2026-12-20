@@ -14,31 +14,27 @@ func TestCreateOrgWallet(t *testing.T) {
 			t.Fatalf("Authorization = %q", got)
 		}
 		var request struct {
-			OperationName string `json:"operationName"`
-			Variables     struct {
-				OrgID  string             `json:"orgId"`
-				Wallet map[string]any     `json:"wallet"`
-				Prems  []WalletPermission `json:"prems"`
-			} `json:"variables"`
+			OrgID  string             `json:"orgId"`
+			Wallet map[string]any     `json:"wallet"`
+			Prems  []WalletPermission `json:"prems"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Fatal(err)
 		}
-		if request.OperationName != "CreateOrgWallet" || request.Variables.OrgID != "org-1" {
+		if r.URL.Path != "/v3/orgs/org-1/commands/cli-create-org-wallet-mutation" || request.OrgID != "" {
 			t.Fatalf("unexpected request: %#v", request)
 		}
-		if request.Variables.Wallet["type"] != "accountBasedBlockchain" {
-			t.Fatalf("unexpected wallet: %#v", request.Variables.Wallet)
+		if request.Wallet["type"] != "accountBasedBlockchain" {
+			t.Fatalf("unexpected wallet: %#v", request.Wallet)
 		}
-		if request.Variables.Prems == nil {
+		if request.Prems == nil {
 			t.Fatal("prems must encode as a non-null array")
 		}
-		_, _ = w.Write([]byte(`{"data":{"createWallet":{"id":"wallet-1","name":"Treasury","networkId":"sol","address":"abc"}}}`))
+		_, _ = w.Write([]byte(`{"createWallet":{"id":"wallet-1","name":"Treasury","networkId":"sol","address":"abc"}}`))
 	}))
 	defer server.Close()
 
 	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
 	wallet, err := client.CreateOrgWallet(context.Background(), "org-1", map[string]any{
 		"type": "accountBasedBlockchain",
 	}, nil)
@@ -50,14 +46,13 @@ func TestCreateOrgWallet(t *testing.T) {
 	}
 }
 
-func TestOrgWalletsReturnsGraphQLError(t *testing.T) {
+func TestOrgWalletsReturnsAPIFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"errors":[{"message":"not allowed"}]}`))
+		http.Error(w, "not allowed", http.StatusForbidden)
 	}))
 	defer server.Close()
 	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
 	if _, err := client.OrgWallets(context.Background(), "org-1"); err == nil {
-		t.Fatal("expected GraphQL error")
+		t.Fatal("expected API refusal")
 	}
 }

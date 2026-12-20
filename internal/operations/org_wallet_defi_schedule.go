@@ -126,7 +126,7 @@ func runOrgWalletDefiSchedule(cmd *op.Call, f orgWalletDefiScheduleFlags, args [
 // through the REST wallet list (the only surface that exposes vaultAddress)
 // and confirms it is a DeFi position wallet. The REST list omits networkId
 // for DeFi wallets, so the network comes from networkOverride when given,
-// otherwise from the GraphQL wallet record.
+// otherwise from the platform wallet record.
 func resolveOrganizationDefiWallet(cmd *op.Call, client *orgreports.Client, orgID, value, networkOverride string) (*orgreports.Wallet, error) {
 	wallets, err := client.Wallets(cmd.Context(), orgID)
 	if err != nil {

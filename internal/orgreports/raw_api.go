@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	pathpkg "path"
 	"strings"
 )
 
@@ -90,6 +91,11 @@ func (c *Client) RawEndpoint(service, path string) (string, error) {
 		relative.Path = "/" + relative.Path
 	}
 
+	// Reject the retired endpoints even through the generic API request command.
+	first, _, _ := strings.Cut(strings.TrimPrefix(pathpkg.Clean(relative.Path), "/"), "/")
+	if strings.EqualFold(first, "graphql") || strings.EqualFold(first, "graphql-reports") {
+		return "", errors.New("retired API endpoint: use a typed Bitwave command")
+	}
 	base, err := c.rawServiceBase(service)
 	if err != nil {
 		return "", err
@@ -98,7 +104,6 @@ func (c *Client) RawEndpoint(service, path string) (string, error) {
 }
 
 func (c *Client) rawServiceBase(service string) (string, error) {
-	var endpoint string
 	switch strings.ToLower(strings.TrimSpace(service)) {
 	case "", APIServiceCore:
 		return validateRawServiceBase(c.BaseURL, service)
@@ -107,25 +112,13 @@ func (c *Client) rawServiceBase(service string) (string, error) {
 	case APIServiceTransactions:
 		return validateRawServiceBase(c.TransactionsURL, service)
 	case APIServiceApp:
-		endpoint = c.RulesMutationURL
-	case APIServicePlatform:
-		endpoint = c.RulesQueryURL
-	case APIServiceReports:
-		endpoint = c.RulesQueryURL
+		return validateRawServiceBase(c.AppURL, service)
+	case APIServicePlatform, APIServiceReports:
+		return validateRawServiceBase(c.ReportsURL, service)
 	default:
 		return "", fmt.Errorf("unsupported API service %q (use core, api2, app, platform, reports, or transactions)", service)
 	}
-	parsed, err := url.Parse(endpoint)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", fmt.Errorf("invalid %s API service URL", service)
-	}
-	core, coreErr := url.Parse(c.BaseURL)
-	if coreErr == nil && strings.EqualFold(parsed.Scheme, core.Scheme) && strings.EqualFold(parsed.Host, core.Host) {
-		// Local and self-hosted configurations build GraphQL URLs by appending
-		// to the configured core prefix. Keep that prefix for arbitrary calls.
-		return strings.TrimRight(c.BaseURL, "/"), nil
-	}
-	return parsed.Scheme + "://" + parsed.Host, nil
+
 }
 
 func validateRawServiceBase(base, service string) (string, error) {

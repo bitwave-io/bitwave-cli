@@ -19,35 +19,17 @@ func TestRuleContracts(t *testing.T) {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
 		switch r.URL.Path {
-		case "/graphql-reports":
-			var request struct {
-				OperationName string `json:"operationName"`
-				Variables     struct {
-					OrgID string `json:"orgId"`
-				} `json:"variables"`
+		case "/v3/orgs/org-1/commands/cli-rules-query":
+			if body := readCommandBody(t, r); len(body) != 0 {
+				t.Fatalf("unexpected body %v", body)
 			}
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Fatal(err)
+			_, _ = w.Write([]byte(`{"rules":[{"id":"rule-1","name":"ETH inflows","disabled":true,"coin":"ETH"}]}`))
+		case "/v3/orgs/org-1/commands/cli-create-rule-mutation":
+			body := readCommandBody(t, r)
+			if rule, ok := body["rule"].(map[string]any); !ok || rule["transfer"] == nil {
+				t.Fatalf("missing rule %v", body)
 			}
-			if request.OperationName != "rules" || request.Variables.OrgID != "org-1" {
-				t.Fatalf("request = %#v", request)
-			}
-			_, _ = w.Write([]byte(`{"data":{"rules":[{"id":"rule-1","name":"ETH inflows","disabled":true,"coin":"ETH"}]}}`))
-		case "/graphql":
-			var request struct {
-				OperationName string `json:"operationName"`
-				Variables     struct {
-					OrgID string         `json:"orgId"`
-					Rule  map[string]any `json:"rule"`
-				} `json:"variables"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Fatal(err)
-			}
-			if request.OperationName != "CreateRule" || request.Variables.OrgID != "org-1" || request.Variables.Rule["transfer"] == nil {
-				t.Fatalf("request = %#v", request)
-			}
-			_, _ = w.Write([]byte(`{"data":{"createRule":{"success":true,"errors":[]}}}`))
+			_, _ = w.Write([]byte(`{"createRule":{"success":true,"errors":[]}}`))
 		case "/orgs/org-1/transactions/txn-1/rules/rule-1":
 			if r.Method != http.MethodGet {
 				t.Fatalf("method = %s", r.Method)
@@ -80,27 +62,21 @@ func TestRuleReadAndMutationContracts(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer token" {
 			t.Fatalf("authorization = %q", r.Header.Get("Authorization"))
 		}
-		var request struct {
-			OperationName string         `json:"operationName"`
-			Variables     map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		switch request.OperationName {
-		case "rule":
-			_, _ = w.Write([]byte(`{"data":{"rule":{"id":"rule-1","name":"one","disabled":false,"priority":1,"direction":"Inbound","action":{"type":"Ignore","__typename":"IgnoreAction"},"__typename":"TransferRule"}}}`))
-		case "rulesPaginated":
-			_, _ = w.Write([]byte(`{"data":{"rulesPaginated":{"items":[{"id":"rule-1","name":"one","disabled":false,"priority":1,"direction":"Inbound","action":{"type":"Ignore","__typename":"IgnoreAction"},"__typename":"TransferRule"}],"nextPageToken":"next"}}}`))
-		case "ToggleRuleStatus":
-			if request.Variables["disabled"] != true {
-				t.Fatalf("variables = %#v", request.Variables)
+		body := readCommandBody(t, r)
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-rule-query":
+			_, _ = w.Write([]byte(`{"rule":{"id":"rule-1","name":"one","disabled":false,"priority":1,"direction":"Inbound","action":{"type":"Ignore","__typename":"IgnoreAction"},"__typename":"TransferRule"}}`))
+		case "/v3/orgs/org-1/commands/cli-rules-page-query":
+			_, _ = w.Write([]byte(`{"rulesPaginated":{"items":[{"id":"rule-1","name":"one","disabled":false,"priority":1,"direction":"Inbound","action":{"type":"Ignore","__typename":"IgnoreAction"},"__typename":"TransferRule"}],"nextPageToken":"next"}}`))
+		case "/v3/orgs/org-1/commands/cli-toggle-rule-mutation":
+			if body["disabled"] != true {
+				t.Fatalf("body = %#v", body)
 			}
-			_, _ = w.Write([]byte(`{"data":{"toggleRuleStatus":true}}`))
-		case "DeleteRule":
-			_, _ = w.Write([]byte(`{"data":{"deleteRule":true}}`))
+			_, _ = w.Write([]byte(`{"toggleRuleStatus":true}`))
+		case "/v3/orgs/org-1/commands/cli-delete-rule-mutation":
+			_, _ = w.Write([]byte(`{"deleteRule":true}`))
 		default:
-			t.Fatalf("operation = %q", request.OperationName)
+			t.Fatalf("operation = %q", r.URL.Path)
 		}
 	}))
 	defer server.Close()
@@ -125,11 +101,8 @@ func TestRuleReadAndMutationContracts(t *testing.T) {
 
 func TestProductionRuleEndpoints(t *testing.T) {
 	client := New("https://api.bitwave.io", func() (string, error) { return "", nil })
-	if client.RulesQueryURL != "https://api4.bitwave.io/graphql-reports" {
-		t.Fatalf("query URL = %s", client.RulesQueryURL)
-	}
-	if client.RulesMutationURL != "https://api.bitwave.io/graphql" {
-		t.Fatalf("mutation URL = %s", client.RulesMutationURL)
+	if client.AppURL != "https://api.bitwave.io" {
+		t.Fatalf("command base = %s", client.AppURL)
 	}
 }
 
@@ -146,27 +119,20 @@ func TestUpdateRunAndBulkRuleContracts(t *testing.T) {
 			_, _ = w.Write([]byte(`{"accepted":true}`))
 			return
 		}
-		var request struct {
-			OperationName string         `json:"operationName"`
-			Variables     map[string]any `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		switch request.OperationName {
-		case "UpdateRule":
-			if request.Variables["ruleId"] != "rule-1" {
-				t.Fatalf("variables = %#v", request.Variables)
+		body := readCommandBody(t, r)
+		switch r.URL.Path {
+		case "/v3/orgs/org-1/commands/cli-update-rule-mutation":
+			if body["ruleId"] != "rule-1" {
+				t.Fatalf("body = %#v", body)
 			}
-			_, _ = w.Write([]byte(`{"data":{"updateRule":{"success":true,"errors":[]}}}`))
+			_, _ = w.Write([]byte(`{"updateRule":{"success":true,"errors":[]}}`))
 		default:
-			t.Fatalf("operation = %q", request.OperationName)
+			t.Fatalf("operation = %q", r.URL.Path)
 		}
 	}))
 	defer server.Close()
 
 	client := New(server.URL, func() (string, error) { return "token", nil })
-	client.RulesMutationURL = server.URL
 	ctx := context.Background()
 	if _, err := client.UpdateRule(ctx, "org-1", "rule-1", json.RawMessage(`{"transfer":{"name":"updated"}}`)); err != nil {
 		t.Fatal(err)
