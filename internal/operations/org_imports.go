@@ -409,7 +409,7 @@ func runImportUploadCommand(cmd *op.Call, path string, f transactionMutationFlag
 	if err != nil {
 		return importMutationError(cmd, operation, f.jsonOutput, err)
 	}
-	preview := importWorkflowPreview(orgID, file, false)
+	preview := importWorkflowPreview(orgID, file, false, false)
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}
@@ -436,7 +436,7 @@ func runImportValidateCommand(cmd *op.Call, importID string, f importWaitFlags) 
 	if err != nil {
 		return importMutationError(cmd, operation, f.jsonOutput, err)
 	}
-	preview := map[string]any{"operation": "validateImport", "importId": importID, "asynchronous": true}
+	preview := importValidationPreview(orgID, importID)
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}
@@ -472,7 +472,7 @@ func runImportCommitCommand(cmd *op.Call, importID string, f importWaitFlags) er
 	if err != nil {
 		return importMutationError(cmd, operation, f.jsonOutput, err)
 	}
-	preview := map[string]any{"operation": "runImport", "importId": importID, "createsTransactions": true, "nonAtomicOnFailure": true}
+	preview := importRunPreview(orgID, importID)
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}
@@ -522,7 +522,7 @@ func runImportTransactionsCommand(cmd *op.Call, path string, f importWaitFlags, 
 	if err != nil {
 		return importMutationError(cmd, operation, f.jsonOutput, err)
 	}
-	preview := importWorkflowPreview(orgID, file, !validateOnly)
+	preview := importWorkflowPreview(orgID, file, true, !validateOnly)
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}
@@ -610,14 +610,42 @@ func createAndUploadImport(ctx context.Context, client *orgreports.Client, orgID
 	return created, nil
 }
 
-func importWorkflowPreview(orgID string, file importFileInfo, createsTransactions bool) map[string]any {
+func importValidationPreview(orgID, importID string) map[string]any {
+	preview := commandPreview(orgID, "cli-validate-import-mutation", map[string]any{"id": importID})
+	preview["operation"] = "validateImport"
+	preview["importId"] = importID
+	preview["asynchronous"] = true
+	return preview
+}
+
+func importRunPreview(orgID, importID string) map[string]any {
+	preview := commandPreview(orgID, "cli-run-import-mutation", map[string]any{"id": importID})
+	preview["operation"] = "runImport"
+	preview["importId"] = importID
+	preview["createsTransactions"] = true
+	preview["nonAtomicOnFailure"] = true
+	return preview
+}
+
+func importWorkflowPreview(orgID string, file importFileInfo, validates, createsTransactions bool) map[string]any {
+	create := commandPreview(orgID, "cli-create-import-mutation", map[string]any{})
+	create["step"] = "create"
+	create["operation"] = "createImport"
+	create["typed"] = false
 	steps := []map[string]any{
-		{"step": "create", "operation": "createImport", "typed": false},
+		create,
 		{"step": "upload", "method": "PUT", "authentication": "signed-url-only", "file": file},
-		{"step": "validate", "operation": "validateImport", "blocksRunOnRowErrors": true},
+	}
+	if validates {
+		validate := importValidationPreview(orgID, "<importId>")
+		validate["step"] = "validate"
+		validate["blocksRunOnRowErrors"] = true
+		steps = append(steps, validate)
 	}
 	if createsTransactions {
-		steps = append(steps, map[string]any{"step": "run", "operation": "runImport", "createsTransactions": true, "nonAtomicOnFailure": true})
+		run := importRunPreview(orgID, "<importId>")
+		run["step"] = "run"
+		steps = append(steps, run)
 	}
 	return map[string]any{"organization": orgID, "workflow": "manual-transaction-import", "steps": steps}
 }

@@ -15,7 +15,7 @@ func TestNoSystemJobOperationCanStartAContractedJobWithoutItsContract(t *testing
 
 	swept := 0
 	for _, operation := range adminOperations() {
-		if operation.Document != gqlSystemJobRun {
+		if operation.Command != cmdSystemJobRun {
 			continue
 		}
 		swept++
@@ -83,7 +83,7 @@ func TestEveryKnownSystemJobHasAContractAndEveryFixedJobIsKnown(t *testing.T) {
 		}
 	}
 	for _, operation := range adminOperations() {
-		if operation.Document != gqlSystemJobRun {
+		if operation.Command != cmdSystemJobRun {
 			continue
 		}
 		id, _ := operation.Defaults["systemJobId"].(string)

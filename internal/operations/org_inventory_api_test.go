@@ -100,7 +100,7 @@ func TestInventoryAPIWritesRequireConfirmation(t *testing.T) {
 	}
 }
 
-func TestInventoryAPIGraphQLConfigMutationUsesViewID(t *testing.T) {
+func TestInventoryAPIConfigCommandUsesViewID(t *testing.T) {
 	cmd := testDefinition(newOrgInventoryAPICmd())
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -112,7 +112,7 @@ func TestInventoryAPIGraphQLConfigMutationUsesViewID(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `"inventoryId": "view-1"`) || !strings.Contains(out.String(), "updateInventoryViewConfig") {
+	if !strings.Contains(out.String(), `"inventoryId": "view-1"`) || !strings.Contains(out.String(), "/v3/orgs/org-1/commands/cli-inventory-view-config-update") {
 		t.Fatalf("output = %s", out.String())
 	}
 }

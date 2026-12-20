@@ -53,16 +53,16 @@ func TestDefiScheduleOneWalletResolvesVaultAndPosts(t *testing.T) {
 			switch {
 			case r.Method == http.MethodGet && r.URL.Path == "/orgs/org-1/wallets":
 				// The REST list omits networkId for DeFi wallets (observed in
-				// production); the operation must fall back to GraphQL.
+				// production); the operation must fall back to the wallet lookup command.
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: r, Body: io.NopCloser(strings.NewReader(`{"items":[
 					{"id":"w-plain","name":"Treasury","networkId":"monad","address":"0xabc"},
 					{"id":"w-stake","name":"Monad Staking","address":"0xabc","vaultAddress":"0x0000000000000000000000000000000000001000","protocol":"MonadStaking"}
 				]}`))}, nil
-			case r.Method == http.MethodPost && r.URL.Path == "/graphql":
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: r, Body: io.NopCloser(strings.NewReader(`{"data":{"wallets":[
+			case r.Method == http.MethodPost && r.URL.Path == "/v3/orgs/org-1/commands/cli-org-wallets-query":
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: r, Body: io.NopCloser(strings.NewReader(`{"wallets":[
 					{"id":"w-plain","name":"Treasury","networkId":"monad"},
 					{"id":"w-stake","name":"Monad Staking","networkId":"Monad"}
-				]}}`))}, nil
+				]}`))}, nil
 			case r.Method == http.MethodPost && r.URL.Path == "/v3/orgs/org-1/wallets/w-stake/defi/wallet-schedule":
 				if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
 					return nil, err
@@ -99,7 +99,7 @@ func TestDefiScheduleOneWalletResolvesVaultAndPosts(t *testing.T) {
 	}
 }
 
-func TestDefiScheduleNetworkOverrideSkipsGraphQL(t *testing.T) {
+func TestDefiScheduleNetworkOverrideSkipsWalletCommand(t *testing.T) {
 	var posted map[string]any
 	runtime, err := op.NewRuntime(op.Options{
 		WorkingDirectory: t.TempDir(), OrganizationID: "org-1", Token: "token", CoreBaseURL: "https://unit.invalid",
@@ -113,7 +113,7 @@ func TestDefiScheduleNetworkOverrideSkipsGraphQL(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Request: r, Body: io.NopCloser(strings.NewReader(`{"scheduleId":"s","protocol":"MonadStaking","status":"ALREADY_EXISTS"}`))}, nil
 			}
-			t.Fatalf("unexpected request %s %s (GraphQL must not be consulted when --network is given)", r.Method, r.URL.Path)
+			t.Fatalf("unexpected request %s %s (unexpected wallet lookup with --network)", r.Method, r.URL.Path)
 			return nil, nil
 		})},
 	})

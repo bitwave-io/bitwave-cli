@@ -26,13 +26,14 @@ type ValidationError = operation.ValidationError
 // correct next step. Its message is static and safe to display.
 type ConfirmationRequiredError = operation.ConfirmationRequiredError
 
-// GraphQLError is a Bitwave platform GraphQL response that carried errors: the
-// server answered and refused the request. Messages remain untrusted.
+// GraphQLError remains available for consumers of previous SDK releases.
+//
+// Deprecated: REST commands report HTTP refusals through APIError.
 type GraphQLError = apierr.GraphQLError
 
 // BatchError reports a batch mutation (for example org wallets add) in which
 // some items failed. Its Failures are reachable through errors.As, so a
-// per-item GraphQLError or APIError can be inspected; their text is untrusted.
+// per-item APIError can be inspected. Failure text is untrusted.
 type BatchError = operation.BatchError
 
 // BulkRulesNotEnabledDetail is the static APIError detail the SDK returns

@@ -1,17 +1,14 @@
 package operations
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bitwave-io/bitwave-cli/internal/apierr"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode"
 
 	op "github.com/bitwave-io/bitwave-cli/internal/operation"
 
@@ -33,22 +30,10 @@ type apiRequestFlags struct {
 	readOnly    bool
 }
 
-type graphqlFlags struct {
-	service       string
-	orgID         string
-	query         string
-	queryFile     string
-	variables     string
-	operationName string
-	out           string
-	yes           bool
-	dryRun        bool
-}
-
 func newAPICmd() *op.Definition {
 	cmd := &op.Definition{
 		Use:   "api",
-		Short: "Call authenticated Bitwave API and GraphQL endpoints",
+		Short: "Call authenticated Bitwave REST endpoints",
 		Long: `Call Bitwave backend operations that do not yet have a typed CLI command.
 
 Only relative paths on known Bitwave services are accepted. The command uses
@@ -56,7 +41,6 @@ the active organization and the same automatically refreshed authentication as
 the rest of the CLI. Use {org} in a path to insert the selected organization ID.`,
 	}
 	cmd.AddCommand(newAPIRequestCmd())
-	cmd.AddCommand(newAPIGraphQLCmd())
 	return cmd
 }
 
@@ -142,96 +126,6 @@ func runAPIRequest(cmd *op.Call, method, path string, f apiRequestFlags) error {
 		return fmt.Errorf("Bitwave API request: %w", err)
 	}
 	return writeAPIResponse(cmd, f.out, data)
-}
-
-func newAPIGraphQLCmd() *op.Definition {
-	var f graphqlFlags
-	cmd := &op.Definition{
-		Use:   "graphql",
-		Short: "Run an authenticated Bitwave GraphQL operation",
-		RunE: func(cmd *op.Call, _ []string) error {
-			return runAPIGraphQL(cmd, f)
-		},
-	}
-	cmd.Flags().StringVar(&f.service, "service", orgreports.APIServiceApp, "Bitwave GraphQL service: app, reports, or core")
-	cmd.Flags().StringVar(&f.orgID, "org", "", "Organization ID override")
-	cmd.Flags().StringVar(&f.query, "query", "", "Inline GraphQL document")
-	cmd.Flags().StringVar(&f.queryFile, "query-file", "", "GraphQL document file (`-` reads stdin)")
-	cmd.Flags().StringVar(&f.variables, "variables", "", "JSON variables file (`-` reads stdin)")
-	cmd.Flags().StringVar(&f.operationName, "operation", "", "GraphQL operation name")
-	cmd.Flags().StringVarP(&f.out, "out", "o", "", "Save the response to a file instead of stdout")
-	cmd.Flags().BoolVar(&f.yes, "yes", false, "Confirm a GraphQL mutation")
-	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "Print the exact request without contacting Bitwave")
-	return cmd
-}
-
-func runAPIGraphQL(cmd *op.Call, f graphqlFlags) error {
-	if (f.query == "") == (f.queryFile == "") {
-		return errors.New("use exactly one of --query or --query-file")
-	}
-	if f.queryFile == "-" && f.variables == "-" {
-		return errors.New("GraphQL query and variables cannot both read stdin")
-	}
-	document := f.query
-	if f.queryFile != "" {
-		data, err := readLimitedInput(cmd.Context(), f.queryFile, cmd.InOrStdin(), 4<<20)
-		if err != nil {
-			return fmt.Errorf("read GraphQL query: %w", err)
-		}
-		document = string(data)
-	}
-	if strings.TrimSpace(document) == "" {
-		return errors.New("GraphQL query is empty")
-	}
-	variables := json.RawMessage(`{}`)
-	if f.variables != "" {
-		data, err := readLimitedInput(cmd.Context(), f.variables, cmd.InOrStdin(), 4<<20)
-		if err != nil {
-			return fmt.Errorf("read GraphQL variables: %w", err)
-		}
-		if !json.Valid(data) || len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '{' {
-			return errors.New("GraphQL variables must be a JSON object")
-		}
-		variables = data
-	}
-	orgID, err := resolveReportOrg(cmd.Context(), f.orgID)
-	if err != nil {
-		return err
-	}
-	payload := map[string]any{"query": document, "variables": variables}
-	if f.operationName != "" {
-		payload["operationName"] = f.operationName
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	path, err := graphQLEndpointPath(f.service)
-	if err != nil {
-		return err
-	}
-	client := newReportsClient(cmd.Context(), orgID)
-	endpoint, err := client.RawEndpoint(f.service, path)
-	if err != nil {
-		return err
-	}
-	if f.dryRun {
-		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: "graphql", Organization: orgID, DryRun: true, Request: apiPreview(http.MethodPost, endpoint, f.service, body)})
-	}
-	if graphqlMayWrite(document) && !f.yes {
-		return op.NewConfirmationRequired("refusing a GraphQL mutation without --yes")
-	}
-	data, err := client.RawRequest(cmd.Context(), f.service, http.MethodPost, path, json.RawMessage(body))
-	if err != nil {
-		return fmt.Errorf("Bitwave GraphQL request: %w", err)
-	}
-	if err := writeAPIResponse(cmd, f.out, data); err != nil {
-		return err
-	}
-	if graphQLError := graphqlResponseError(data); graphQLError != nil {
-		return graphQLError
-	}
-	return nil
 }
 
 func validHTTPMethod(method string) bool {
@@ -340,6 +234,10 @@ func readAtMost(reader io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+func commandPreview(orgID, command string, body map[string]any) map[string]any {
+	return map[string]any{"method": http.MethodPost, "path": orgreports.CommandPath(orgID, command), "body": body}
+}
+
 func apiPreview(method, endpoint, service string, body []byte) map[string]any {
 	preview := map[string]any{"method": method, "service": service, "url": endpoint}
 	if body != nil {
@@ -350,52 +248,6 @@ func apiPreview(method, endpoint, service string, body []byte) map[string]any {
 		}
 	}
 	return preview
-}
-
-func graphqlResponseError(data []byte) error {
-	var response struct {
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if json.Unmarshal(data, &response) != nil || len(response.Errors) == 0 {
-		return nil
-	}
-	messages := make([]string, 0, len(response.Errors))
-	for _, item := range response.Errors {
-		if item.Message != "" {
-			messages = append(messages, item.Message)
-		}
-	}
-	return &apierr.GraphQLError{Messages: messages}
-}
-
-func graphQLEndpointPath(service string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(service)) {
-	case orgreports.APIServiceApp, orgreports.APIServiceCore, orgreports.APIServicePlatform:
-		return "/graphql", nil
-	case orgreports.APIServiceReports:
-		return "/graphql-reports", nil
-	default:
-		return "", fmt.Errorf("unsupported GraphQL service %q (use app, platform, reports, or core)", service)
-	}
-}
-
-func graphqlMayWrite(document string) bool {
-	for _, line := range strings.Split(document, "\n") {
-		if index := strings.Index(line, "#"); index >= 0 {
-			line = line[:index]
-		}
-		fields := strings.FieldsFunc(line, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
-		})
-		for _, field := range fields {
-			if strings.EqualFold(field, "mutation") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func writeAPIResponse(cmd *op.Call, out string, data []byte) error {

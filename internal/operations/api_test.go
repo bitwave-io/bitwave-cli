@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
-
-	"github.com/bitwave-io/bitwave-cli/internal/apierr"
 )
 
 func TestAPIRequestBodyReadsInvocationInput(t *testing.T) {
@@ -57,15 +54,6 @@ func TestAPIRequestRequiresConfirmationForWrites(t *testing.T) {
 	}
 }
 
-func TestGraphQLMutationDetection(t *testing.T) {
-	if graphqlMayWrite("# mutation ignored\nquery Widgets { widgets { id } }") {
-		t.Fatal("query identified as mutation")
-	}
-	if !graphqlMayWrite("mutation UpdateWidget { updateWidget { id } }") {
-		t.Fatal("mutation not identified")
-	}
-}
-
 func TestAppendAPIQueryPreservesExistingValues(t *testing.T) {
 	got, err := appendAPIQuery("/widgets?state=open", []string{"tag=a", "tag=b"})
 	if err != nil {
@@ -89,37 +77,9 @@ func TestParseAPIHeadersBlocksCredentialOverrides(t *testing.T) {
 	}
 }
 
-func TestGraphQLResponseError(t *testing.T) {
-	err := graphqlResponseError([]byte(`{"data":null,"errors":[{"message":"Missing Execution Org"}]}`))
-	if err == nil || !strings.Contains(err.Error(), "Missing Execution Org") {
-		t.Fatalf("error = %v", err)
-	}
-	if err := graphqlResponseError([]byte(`{"data":{"widgets":[]}}`)); err != nil {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestGraphQLResponseErrorIsTypedAndKeepsItsMessages(t *testing.T) {
-	err := graphqlResponseError([]byte(`{"errors":[{"message":"Job run not found"},{"message":""},{"message":"Denied"}]}`))
-	var typed *apierr.GraphQLError
-	if !errors.As(err, &typed) {
-		t.Fatalf("error %v is not a GraphQLError", err)
-	}
-	if len(typed.Messages) != 2 || typed.Messages[0] != "Job run not found" || typed.Messages[1] != "Denied" {
-		t.Fatalf("typed = %+v", typed)
-	}
-	if got := err.Error(); got != "GraphQL: Job run not found; Denied" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestGraphQLResponseErrorWithoutMessagesIsStillTypedAndReadable(t *testing.T) {
-	err := graphqlResponseError([]byte(`{"errors":[{}]}`))
-	var typed *apierr.GraphQLError
-	if !errors.As(err, &typed) || len(typed.Messages) != 0 {
-		t.Fatalf("error %v should be a GraphQLError with no messages", err)
-	}
-	if got := err.Error(); got != "GraphQL: the server returned an error without a message" {
-		t.Fatalf("got %q", got)
+func TestAPIExposesOnlyTheRESTRequestCommand(t *testing.T) {
+	cmds := testDefinition(newAPICmd()).Commands()
+	if len(cmds) != 1 || cmds[0].Name() != "request" {
+		t.Fatalf("unexpected commands %v", cmds)
 	}
 }

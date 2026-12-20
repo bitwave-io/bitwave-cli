@@ -17,12 +17,7 @@ import (
 	"github.com/bitwave-io/bitwave-cli/internal/orgreports"
 )
 
-type adminProtocol string
-
-const (
-	adminREST    adminProtocol = "rest"
-	adminGraphQL adminProtocol = "graphql"
-)
+const adminREST = "rest"
 
 // adminOperation is the contract between one discoverable CLI action and the
 // backend request used by the corresponding Admin UI action. Keeping the
@@ -34,11 +29,11 @@ type adminOperation struct {
 	Use           string
 	Short         string
 	Long          string
-	Protocol      adminProtocol
+	Protocol      string
 	Service       string
 	Method        string
 	Path          string
-	Document      string
+	Command       string
 	ArgumentNames []string
 	Defaults      map[string]any
 	DefaultQuery  []string
@@ -136,8 +131,8 @@ func newAdminOperationCmd(operation adminOperation) *op.Definition {
 	}
 	cmd.SetPayload(operation.Payload)
 	cmd.Flags().StringVar(&f.orgID, "org", "", "Organization ID override")
-	cmd.Flags().StringVarP(&f.input, "input", "i", "", "JSON request/variables file (`-` reads stdin)")
-	cmd.Flags().StringVar(&f.data, "data", "", "Inline JSON request/variables object")
+	cmd.Flags().StringVarP(&f.input, "input", "i", "", "JSON request file (`-` reads stdin)")
+	cmd.Flags().StringVar(&f.data, "data", "", "Inline JSON request object")
 	cmd.Flags().StringArrayVar(&f.query, "query", nil, "REST query parameter as key=value (repeatable)")
 	cmd.Flags().StringVar(&f.etag, "etag", "auto", "Organization ETag for protected settings (`auto` loads it)")
 	cmd.Flags().BoolVar(&f.yes, "yes", false, "Confirm an operation that changes the organization")
@@ -174,8 +169,8 @@ func runAdminOperation(cmd *op.Call, operation adminOperation, args []string, f 
 		}
 	}
 	mayWrite := operation.Method != http.MethodGet && operation.Method != http.MethodHead
-	if operation.Protocol == adminGraphQL {
-		mayWrite = graphqlMayWrite(operation.Document)
+	if operation.Command != "" {
+		mayWrite = !readOnlyAdminCommand(operation.Command)
 	}
 	if mayWrite && !f.yes && !f.dryRun {
 		return mutationError(cmd, operation.Name, true, op.NewConfirmationRequired("refusing to change the organization without --yes (use --dry-run to preview)"))
@@ -184,13 +179,13 @@ func runAdminOperation(cmd *op.Call, operation adminOperation, args []string, f 
 	client := newReportsClient(cmd.Context(), orgID)
 	headers := make(http.Header)
 	path := operation.Path
-	variables := cloneAdminInput(operation.Defaults)
+	params := cloneAdminInput(operation.Defaults)
 	for key, value := range input {
-		variables[key] = value
+		params[key] = value
 	}
-	variables["orgId"] = orgID
+	delete(params, "orgId")
 	for index, name := range operation.ArgumentNames {
-		variables[name] = args[index]
+		params[name] = args[index]
 		path = strings.ReplaceAll(path, "{"+name+"}", url.PathEscape(args[index]))
 	}
 	path = strings.ReplaceAll(path, "{org}", url.PathEscape(orgID))
@@ -213,16 +208,11 @@ func runAdminOperation(cmd *op.Call, operation adminOperation, args []string, f 
 	var body []byte
 	service := operation.Service
 	method := operation.Method
-	if operation.Protocol == adminGraphQL {
-		if service == "" {
-			service = orgreports.APIServiceApp
+	if operation.Command != "" {
+		if len(f.query) > 0 {
+			return errors.New("use --data or --input for command parameters")
 		}
-		method = http.MethodPost
-		path, err = graphQLEndpointPath(service)
-		if err != nil {
-			return err
-		}
-		body, err = json.Marshal(map[string]any{"query": operation.Document, "variables": variables})
+		body, err = json.Marshal(params)
 	} else {
 		query := append([]string{}, operation.DefaultQuery...)
 		query = append(query, f.query...)
@@ -252,11 +242,6 @@ func runAdminOperation(cmd *op.Call, operation adminOperation, args []string, f 
 	response, err := client.RawRequestDetailed(cmd.Context(), service, method, path, body, headers)
 	if err != nil {
 		return fmt.Errorf("%s: %w", operation.Name, err)
-	}
-	if operation.Protocol == adminGraphQL {
-		if graphQLError := graphqlResponseError(response.Body); graphQLError != nil {
-			return graphQLError
-		}
 	}
 	return writeAdminResponse(cmd, f.out, operation, orgID, response)
 }
@@ -307,6 +292,31 @@ func loadOrganizationETag(cmd *op.Call, client *orgreports.Client, orgID string)
 	return etag, nil
 }
 
+// A successful HTTP response without a run ID leaves the outcome unknown.
+// Do not classify it as a refusal that is safe to retry.
+func confirmedSystemJobID(command string, result any) (string, error) {
+	body, _ := result.(map[string]any)
+	var id string
+	switch command {
+	case cmdSystemJobRun:
+		id, _ = body["runSystemJob"].(string)
+	case cmdSystemJobRetry:
+		id, _ = body["retrySystemJob"].(string)
+	case cmdSystemJobResume:
+		job, _ := body["resumeSystemJob"].(map[string]any)
+		id, _ = job["jobRunId"].(string)
+	case cmdSystemJobCancel:
+		job, _ := body["cancelSystemJob"].(map[string]any)
+		id, _ = job["jobRunId"].(string)
+	default:
+		return "", nil
+	}
+	if strings.TrimSpace(id) == "" {
+		return "", errors.New("system job outcome is unknown. Check the job history before retrying because the response omitted the run ID")
+	}
+	return strings.TrimSpace(id), nil
+}
+
 func writeAdminResponse(cmd *op.Call, filename string, operation adminOperation, orgID string, response *orgreports.RawResponse) error {
 	var result any
 	trimmed := bytes.TrimSpace(response.Body)
@@ -315,24 +325,33 @@ func writeAdminResponse(cmd *op.Call, filename string, operation adminOperation,
 			result = string(response.Body)
 		}
 	}
+	jobRunID, err := confirmedSystemJobID(operation.Command, result)
+	if err != nil {
+		return err
+	}
+	// Preserve the CLI and SDK result.data contract independent of the REST wire format.
+	if operation.Command != "" {
+		if _, ok := result.(map[string]any); !ok {
+			return fmt.Errorf("%s: expected a JSON object", operation.Name)
+		}
+		result = map[string]any{"data": result}
+	}
 	envelope := map[string]any{
 		"schemaVersion": "1", "status": "success", "organization": orgID,
 		"area": operation.Area, "operation": operation.Name,
 		"statusCode": response.StatusCode, "result": result,
 	}
-	if operation.Document == gqlSystemJobRun {
-		if jobRunID := startedJobRunID(result); jobRunID != "" {
-			envelope["outcome"] = "accepted"
-			envelope["jobRunId"] = jobRunID
-			envelope["note"] = "The backend accepted the job and returned its run ID. Acceptance does not mean the job has progressed or finished; check its status and verify the outcome separately."
-		}
+	if operation.Command == cmdSystemJobRun {
+		envelope["outcome"] = "accepted"
+		envelope["jobRunId"] = jobRunID
+		envelope["note"] = "The backend accepted the job and returned its run ID. Acceptance does not mean the job has progressed or finished. Check its status and verify the outcome separately."
 	}
 	if etag := response.Header.Get("ETag"); etag != "" {
 		envelope["etag"] = etag
 	}
 	// The top-level status is "success" whether the job was cancelled or the cancel is only pending, so
 	// surface which one it was where callers read the envelope.
-	if operation.Document == gqlSystemJobCancel {
+	if operation.Command == cmdSystemJobCancel {
 		if status := cancellationStatus(result); status != "" {
 			envelope["cancellationStatus"] = status
 			envelope["note"] = cancellationStatusNotes[status]
@@ -380,10 +399,10 @@ func sortedAdminAreas() []string {
 	return areas
 }
 
-// withArgumentValues adds positional arguments to a system job's input, since they are sent as variables too
+// withArgumentValues adds positional arguments to a system job's input, since they are included in the request body
 // (for example the wallet ID of `wallets delete WALLET_ID`). Positional values win, as they do in the request.
 func withArgumentValues(operation adminOperation, input map[string]any, args []string) map[string]any {
-	if operation.Document != gqlSystemJobRun || len(operation.ArgumentNames) == 0 {
+	if operation.Command != cmdSystemJobRun || len(operation.ArgumentNames) == 0 {
 		return input
 	}
 	merged := cloneAdminInput(input)
@@ -394,14 +413,6 @@ func withArgumentValues(operation adminOperation, input map[string]any, args []s
 }
 
 const dryRunNote = "Preview only. Nothing was submitted to Bitwave. A preview does not prove the backend will accept the request or that a job will start."
-
-// startedJobRunID extracts the run ID from a runSystemJob GraphQL response.
-func startedJobRunID(result any) string {
-	body, _ := result.(map[string]any)
-	data, _ := body["data"].(map[string]any)
-	id, _ := data["runSystemJob"].(string)
-	return id
-}
 
 // payloadError reports a local payload failure. It is not retryable as-is: the
 // caller must change the payload, so the suggestion says so explicitly.

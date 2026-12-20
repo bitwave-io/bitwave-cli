@@ -67,7 +67,7 @@ func TestPricingCapabilitiesAreMachineReadable(t *testing.T) {
 			}
 			continue
 		}
-		if operation["service"] != "platform" || operation["protocol"] != "graphql" {
+		if operation["service"] != "app" || operation["protocol"] != "rest" {
 			t.Fatalf("operation = %#v", operation)
 		}
 	}
@@ -103,7 +103,7 @@ func TestPricingTransactionLookupUsesTransactionServiceAndDefaults(t *testing.T)
 	}
 }
 
-func TestPricingGraphQLUsesPlatformService(t *testing.T) {
+func TestPricingCommandUsesGateway(t *testing.T) {
 	cmd := testDefinition(newOrgPricingCmd())
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -113,10 +113,10 @@ func TestPricingGraphQLUsesPlatformService(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := out.String()
-	if !strings.Contains(output, `"service": "platform"`) ||
-		!strings.Contains(output, `"url": "https://api4.bitwave.io/graphql"`) ||
-		!strings.Contains(output, `"orgId": "org-1"`) ||
-		!strings.Contains(output, "createPricingRule") {
+	if !strings.Contains(output, `"service": "app"`) ||
+		!strings.Contains(output, `"url": "https://api.bitwave.io/v3/orgs/org-1/commands/cli-pricing-rule-create"`) ||
+		strings.Contains(output, `"orgId":`) ||
+		!strings.Contains(output, "COIN.eth") {
 		t.Fatalf("output = %s", output)
 	}
 }

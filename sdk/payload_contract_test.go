@@ -10,15 +10,20 @@ import (
 )
 
 type payloadHarness struct {
-	t     *testing.T
-	calls int
-	body  string
+	t      *testing.T
+	calls  int
+	body   string
+	status int
 }
 
 func (h *payloadHarness) client() *Client {
 	return NewClient(Options{OrganizationID: "org-1", Token: "test-token", HTTPClient: &http.Client{Transport: contractTransport(func(r *http.Request) (*http.Response, error) {
 		h.calls++
-		return contractResponse(r, h.body), nil
+		response := contractResponse(r, h.body)
+		if h.status != 0 {
+			response.StatusCode = h.status
+		}
+		return response, nil
 	})}})
 }
 
@@ -68,7 +73,7 @@ func TestRollupContractRejectsInvalidPayloadsEvenForDryRun(t *testing.T) {
 }
 
 func TestAcceptedRollupJobReturnsJobIDAndDoesNotClaimProgress(t *testing.T) {
-	h := &payloadHarness{t: t, body: `{"data":{"runSystemJob":"job-123"}}`}
+	h := &payloadHarness{t: t, body: `{"runSystemJob":"job-123"}`}
 	result, err := h.invoke(rollupTool, goodRollup, `,"yes":true`)
 	if err != nil {
 		t.Fatal(err)
@@ -85,6 +90,23 @@ func TestAcceptedRollupJobReturnsJobIDAndDoesNotClaimProgress(t *testing.T) {
 	}
 	if h.calls != 1 {
 		t.Fatalf("calls = %d", h.calls)
+	}
+}
+
+func TestMissingRunIDLeavesOutcomeUnknown(t *testing.T) {
+	for _, body := range []string{"", "null", "{}", "invalid", `{"runSystemJob":null}`, `{"runSystemJob":"  "}`, `{"runSystemJob":true}`} {
+		t.Run(body, func(t *testing.T) {
+			h := &payloadHarness{t: t, body: body}
+			result, err := h.invoke(rollupTool, goodRollup, `,"yes":true`)
+			var refusal *APIError
+			var validation *ValidationError
+			if err == nil || !strings.Contains(err.Error(), "outcome is unknown") || errors.As(err, &refusal) || errors.As(err, &validation) {
+				t.Fatalf("expected an uncertain outcome, got %v", err)
+			}
+			if h.calls != 1 || strings.Contains(string(result.Data), "accepted") {
+				t.Fatalf("calls = %d, result = %s", h.calls, result.Data)
+			}
+		})
 	}
 }
 
@@ -107,7 +129,7 @@ func TestDryRunIsLabelledAsAPreviewThatSubmitsNothing(t *testing.T) {
 }
 
 func TestGenericRunAppliesTheRollupContractButLeavesOtherJobsAlone(t *testing.T) {
-	h := &payloadHarness{t: t, body: `{"data":{"runSystemJob":"job-9"}}`}
+	h := &payloadHarness{t: t, body: `{"runSystemJob":"job-9"}`}
 	if _, err := h.invoke(runTool, `{"systemJobId":"reprocess-rollup-parent-txns","walletIds":["w1"],"startSEC":"2026-04-01","endSEC":"2026-10-15"}`, `,"yes":true`); err == nil || h.calls != 0 {
 		t.Fatalf("generic run bypassed the rollup contract (err=%v calls=%d)", err, h.calls)
 	}
@@ -121,7 +143,7 @@ func TestGenericRunAppliesTheRollupContractButLeavesOtherJobsAlone(t *testing.T)
 
 // Representative non-rollup action: the same mechanism guards the reprice jobs.
 func TestRepriceJobsUseTheSameSharedMechanism(t *testing.T) {
-	h := &payloadHarness{t: t, body: `{"data":{"runSystemJob":"job-7"}}`}
+	h := &payloadHarness{t: t, body: `{"runSystemJob":"job-7"}`}
 	for name, data := range map[string]string{
 		"impossible date": `{"walletId":"w1","startSEC":"2026-02-30"}`,
 		"reversed dates":  `{"startSEC":"2026-10-15","endSEC":"2026-04-01"}`,
@@ -198,19 +220,12 @@ func TestGenericRunEnforcesTheContractOfTheJobItIsPointedAt(t *testing.T) {
 	}
 }
 
-func TestBackendRefusalOverHTTP200IsATypedGraphQLErrorNotAnUntypedFailure(t *testing.T) {
-	h := &payloadHarness{t: t, body: `{"data":null,"errors":[{"message":"A start date and an end date are both required for reprocess rollup parent transactions"}]}`}
+func TestBackendCommandRefusalIsTyped(t *testing.T) {
+	h := &payloadHarness{t: t, status: http.StatusBadRequest, body: `{"message":"A start date and an end date are both required for reprocess rollup parent transactions"}`}
 	_, err := h.invoke(rollupTool, goodRollup, `,"yes":true`)
-	var refusal *GraphQLError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("err = %v, want a GraphQLError so hosted callers can tell a refusal from a transport failure", err)
-	}
-	if len(refusal.Messages) != 1 || !strings.Contains(refusal.Messages[0], "start date and an end date") {
-		t.Fatalf("messages = %v", refusal.Messages)
-	}
-	var apiErr *APIError
-	if errors.As(err, &apiErr) {
-		t.Fatal("an HTTP 200 GraphQL refusal must not look like an HTTP API error")
+	var refusal *APIError
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest || !strings.Contains(refusal.Detail, "start date and an end date") {
+		t.Fatalf("unexpected refusal: %v", err)
 	}
 	if h.calls != 1 {
 		t.Fatalf("calls = %d", h.calls)

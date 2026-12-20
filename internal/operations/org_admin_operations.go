@@ -10,8 +10,8 @@ func adminRESTOperation(area, name, use, short, method, path string) adminOperat
 	return adminOperation{Area: area, Name: name, Use: use, Short: short, Protocol: adminREST, Service: orgreports.APIServiceCore, Method: method, Path: path}
 }
 
-func adminGraphQLOperation(area, name, use, short, document string, args ...string) adminOperation {
-	return adminOperation{Area: area, Name: name, Use: use, Short: short, Protocol: adminGraphQL, Service: orgreports.APIServiceApp, Method: http.MethodPost, Document: document, ArgumentNames: args}
+func adminCommandOperation(area, name, use, short, command string, args ...string) adminOperation {
+	return adminOperation{Area: area, Name: name, Use: use, Short: short, Protocol: adminREST, Service: orgreports.APIServiceApp, Method: http.MethodPost, Path: "/v3/orgs/{org}/commands/" + command, Command: command, ArgumentNames: args}
 }
 
 func withInput(operation adminOperation) adminOperation {
@@ -56,8 +56,8 @@ func adminOperations() []adminOperation {
 		withInput(adminRESTOperation("subsidiaries", "subsidiary-restore", "restore ENTITY_ID", "Restore a soft-deleted organization-structure entity", http.MethodPatch, "/v3/orgs/{org}/structure/{entityId}")),
 
 		// Accounting setup
-		adminGraphQLOperation("accounting-setup", "accounting-setup-get", "get", "Read organization accounting defaults", gqlAccountingSetupGet),
-		withInput(adminGraphQLOperation("accounting-setup", "accounting-setup-update", "update", "Update inference, collapsing, reconciliation, network, AR, AP, and fee defaults", gqlAccountingSetupUpdate)),
+		adminCommandOperation("accounting-setup", "accounting-setup-get", "get", "Read organization accounting defaults", cmdAccountingSetupGet),
+		withInput(adminCommandOperation("accounting-setup", "accounting-setup-update", "update", "Update inference, collapsing, reconciliation, network, AR, AP, and fee defaults", cmdAccountingSetupUpdate)),
 
 		// Billing and credits
 		withService(adminRESTOperation("billing", "billing-transaction-usage", "transaction-usage", "Get daily transaction usage for a year range", http.MethodGet, "/v3/orgs/{org}/usage/transaction-counts"), orgreports.APIServicePlatform),
@@ -67,29 +67,29 @@ func adminOperations() []adminOperation {
 		withFeature(withService(withInput(adminRESTOperation("billing", "billing-auto-top-up", "auto-top-up", "Update automatic credit top-up settings", http.MethodPut, "/v3/orgs/{org}/credits/auto-top-up")), orgreports.APIServicePlatform), "billing-credits"),
 
 		// Accounting connections, including provider-specific settings.
-		adminGraphQLOperation("connections", "connections-list", "list", "List accounting connections with complete provider settings and sync status", gqlConnectionsList),
-		withInput(adminGraphQLOperation("connections", "connection-create", "create", "Create any UI-supported accounting connection", gqlConnectionCreate)),
-		withInput(adminGraphQLOperation("connections", "connection-setup", "setup CONNECTION_ID", "Finish or edit default holding and fee account setup", gqlConnectionSetup, "connectionId")),
-		adminGraphQLOperation("connections", "connection-sync", "sync CONNECTION_ID", "Start an accounting connection sync", gqlConnectionSync, "connectionId"),
-		adminGraphQLOperation("connections", "connection-disconnect", "disconnect CONNECTION_ID", "Disconnect QuickBooks or Xero", gqlConnectionDisconnect, "connectionId"),
-		adminGraphQLOperation("connections", "connection-reconnect", "reconnect CONNECTION_ID", "Reconnect a disabled OAuth accounting connection", gqlConnectionReconnect, "connectionId"),
-		withInput(adminGraphQLOperation("connections", "connection-update", "update CONNECTION_ID", "Update default state, name, setup, disabled state, skip steps, or provider settings", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-create", "netsuite-create", "Create a NetSuite connection with credentials and account mappings", gqlConnectionCreate)),
-		withInput(adminGraphQLOperation("connections", "netsuite-update-settings", "netsuite-update-settings CONNECTION_ID", "Update every nested NetSuite setting", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-update-credentials", "netsuite-update-credentials CONNECTION_ID", "Replace NetSuite consumer and token credentials", gqlUpdateConnectionCredentials, "connectionId")),
-		withInput(withNotes(adminGraphQLOperation("connections", "netsuite-custom-segments", "netsuite-custom-segments CONNECTION_ID", "Create, replace, or remove NetSuite custom segment definitions", gqlConnectionUpdate, "connectionId"), "Supply the complete connectionSpecificFields object; use connections list first so unrelated NetSuite settings are preserved.")),
-		withInput(adminGraphQLOperation("connections", "netsuite-custom-fields", "netsuite-custom-fields CONNECTION_ID", "Manage NetSuite custom body and line fields", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-saved-searches", "netsuite-saved-searches CONNECTION_ID", "Manage NetSuite bill, invoice, vendor, and customer saved searches", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-custom-records", "netsuite-custom-records CONNECTION_ID", "Manage NetSuite custom records and reference mappings", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-metadata-mappers", "netsuite-metadata-mappers CONNECTION_ID", "Manage NetSuite metadata mappers and accessors", gqlConnectionUpdate, "connectionId")),
-		withInput(adminGraphQLOperation("connections", "netsuite-subsidiary-routing", "netsuite-subsidiary-routing CONNECTION_ID", "Manage invoice and bill subsidiary routing", gqlConnectionUpdate, "connectionId")),
+		adminCommandOperation("connections", "connections-list", "list", "List accounting connections with complete provider settings and sync status", cmdConnectionsList),
+		withInput(adminCommandOperation("connections", "connection-create", "create", "Create any UI-supported accounting connection", cmdConnectionCreate)),
+		withInput(adminCommandOperation("connections", "connection-setup", "setup CONNECTION_ID", "Finish or edit default holding and fee account setup", cmdConnectionSetup, "connectionId")),
+		adminCommandOperation("connections", "connection-sync", "sync CONNECTION_ID", "Start an accounting connection sync", cmdConnectionSync, "connectionId"),
+		adminCommandOperation("connections", "connection-disconnect", "disconnect CONNECTION_ID", "Disconnect QuickBooks or Xero", cmdConnectionDisconnect, "connectionId"),
+		adminCommandOperation("connections", "connection-reconnect", "reconnect CONNECTION_ID", "Reconnect a disabled OAuth accounting connection", cmdConnectionReconnect, "connectionId"),
+		withInput(adminCommandOperation("connections", "connection-update", "update CONNECTION_ID", "Update default state, name, setup, disabled state, skip steps, or provider settings", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-create", "netsuite-create", "Create a NetSuite connection with credentials and account mappings", cmdConnectionCreate)),
+		withInput(adminCommandOperation("connections", "netsuite-update-settings", "netsuite-update-settings CONNECTION_ID", "Update every nested NetSuite setting", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-update-credentials", "netsuite-update-credentials CONNECTION_ID", "Replace NetSuite consumer and token credentials", cmdUpdateConnectionCredentials, "connectionId")),
+		withInput(withNotes(adminCommandOperation("connections", "netsuite-custom-segments", "netsuite-custom-segments CONNECTION_ID", "Create, replace, or remove NetSuite custom segment definitions", cmdConnectionUpdate, "connectionId"), "Supply the complete connectionSpecificFields object; use connections list first so unrelated NetSuite settings are preserved.")),
+		withInput(adminCommandOperation("connections", "netsuite-custom-fields", "netsuite-custom-fields CONNECTION_ID", "Manage NetSuite custom body and line fields", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-saved-searches", "netsuite-saved-searches CONNECTION_ID", "Manage NetSuite bill, invoice, vendor, and customer saved searches", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-custom-records", "netsuite-custom-records CONNECTION_ID", "Manage NetSuite custom records and reference mappings", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-metadata-mappers", "netsuite-metadata-mappers CONNECTION_ID", "Manage NetSuite metadata mappers and accessors", cmdConnectionUpdate, "connectionId")),
+		withInput(adminCommandOperation("connections", "netsuite-subsidiary-routing", "netsuite-subsidiary-routing CONNECTION_ID", "Manage invoice and bill subsidiary routing", cmdConnectionUpdate, "connectionId")),
 
 		// System jobs
-		adminGraphQLOperation("system-jobs", "system-job-cancel", "cancel JOB_ID", "Cancel a running system job; in-flight work may finish. Check cancellationStatus: repeat only while it is cancellationRequested; alreadyFinished and cancelled are final", gqlSystemJobCancel, "jobRunId"),
-		adminGraphQLOperation("system-jobs", "system-job-retry", "retry JOB_RUN_ID", "Re-run a FAILED bulk transaction system job with its original parameters as a new run; returns the new job run id", gqlSystemJobRetry, "jobRunId"),
-		adminGraphQLOperation("system-jobs", "system-job-resume", "resume JOB_RUN_ID", "Resume a FAILED or CANCELLED rollup reprocessing job from the step where it stopped, keeping earlier steps' work (only jobs whose canResume is true)", gqlSystemJobResume, "jobRunId"),
-		adminGraphQLOperation("system-jobs", "system-jobs-list", "list", "List and paginate system jobs with status, parameters, timing, and errors", gqlSystemJobsList),
-		withLong(withInput(adminGraphQLOperation("system-jobs", "system-job-run", "run", "Run a system job chosen by systemJobId (prefer the dedicated commands)", gqlSystemJobRun)), systemJobRunLong()),
+		adminCommandOperation("system-jobs", "system-job-cancel", "cancel JOB_ID", "Cancel a running system job; in-flight work may finish. Check cancellationStatus: repeat only while it is cancellationRequested; alreadyFinished and cancelled are final", cmdSystemJobCancel, "jobRunId"),
+		adminCommandOperation("system-jobs", "system-job-retry", "retry JOB_RUN_ID", "Re-run a FAILED bulk transaction system job with its original parameters as a new run; returns the new job run id", cmdSystemJobRetry, "jobRunId"),
+		adminCommandOperation("system-jobs", "system-job-resume", "resume JOB_RUN_ID", "Resume a FAILED or CANCELLED rollup reprocessing job from the step where it stopped, keeping earlier steps' work (only jobs whose canResume is true)", cmdSystemJobResume, "jobRunId"),
+		adminCommandOperation("system-jobs", "system-jobs-list", "list", "List and paginate system jobs with status, parameters, timing, and errors", cmdSystemJobsList),
+		withLong(withInput(adminCommandOperation("system-jobs", "system-job-run", "run", "Run a system job chosen by systemJobId (prefer the dedicated commands)", cmdSystemJobRun)), systemJobRunLong()),
 		bulkTransactionCommand("system-job-delete-transactions", "delete-transactions", "delete", "Delete matching transactions"),
 		bulkTransactionCommand("system-job-ignore", "ignore", "ignore", "Ignore matching transactions"),
 		bulkTransactionCommand("system-job-unignore", "unignore", "unignore", "Unignore matching transactions"),
@@ -97,11 +97,11 @@ func adminOperations() []adminOperation {
 		bulkTransactionCommand("system-job-mark-reconciled", "mark-reconciled", "markReconciled", "Mark transactions as synced (reconciled) without sending them to the ERP"),
 		bulkTransactionCommand("system-job-mark-unreconciled", "mark-unreconciled", "markUnreconciled", "Undo mark-synced: mark transactions unreconciled again"),
 		bulkTransactionCommand("system-job-uncategorize", "uncategorize", "uncategorize", "Remove categorization from matching transactions"),
-		withLong(withJobContract(withDefaults(adminGraphQLOperation("system-jobs", "system-job-reprice-failed", "reprice-failed", "Reprice transactions that failed to price", gqlSystemJobRun), map[string]any{"systemJobId": repriceFailedSystemJobID, "action": "repriceFailedToPriceTransactions"})), repriceLong("Reprice transactions that failed to price.", "reprice-failed")),
-		withLong(withJobContract(withDefaults(adminGraphQLOperation("system-jobs", "system-job-reprice-ready", "reprice-ready", "Reprice transactions that are priced or ready to price", gqlSystemJobRun), map[string]any{"systemJobId": repriceReadySystemJobID, "action": "repricePricedAndReadyToPriceTransactions"})), repriceLong("Reprice transactions that are already priced or ready to price.", "reprice-ready")),
-		withLong(withJobContract(withDefaults(adminGraphQLOperation("system-jobs", "system-job-process-needs-review", "process-needs-review", "Accept or ignore pending Needs Review changes", gqlSystemJobRun), map[string]any{"systemJobId": processNeedsReviewSystemJobID, "action": "processNeedsReviewTransactions", "resolution": "accept", "transactionState": "open-needs-review"})), processNeedsReviewLong()),
-		withLong(withJobContract(withInput(withDefaults(adminGraphQLOperation("system-jobs", "system-job-reprocess-rollups", "reprocess-rollups", "Reprocess rollup-parent transactions for one wallet and date range", gqlSystemJobRun), map[string]any{"systemJobId": rollupSystemJobID, "action": "reprocessRollupParentTxns", "processNewTxns": true, "updateChildrenForExistingParent": false}))), reprocessRollupsLong()),
-		withInput(adminGraphQLOperation("system-jobs", "system-job-csv-categorize", "csv-categorize", "Start a previously uploaded categorization import", gqlRunImport)),
+		withLong(withJobContract(withDefaults(adminCommandOperation("system-jobs", "system-job-reprice-failed", "reprice-failed", "Reprice transactions that failed to price", cmdSystemJobRun), map[string]any{"systemJobId": repriceFailedSystemJobID, "action": "repriceFailedToPriceTransactions"})), repriceLong("Reprice transactions that failed to price.", "reprice-failed")),
+		withLong(withJobContract(withDefaults(adminCommandOperation("system-jobs", "system-job-reprice-ready", "reprice-ready", "Reprice transactions that are priced or ready to price", cmdSystemJobRun), map[string]any{"systemJobId": repriceReadySystemJobID, "action": "repricePricedAndReadyToPriceTransactions"})), repriceLong("Reprice transactions that are already priced or ready to price.", "reprice-ready")),
+		withLong(withJobContract(withDefaults(adminCommandOperation("system-jobs", "system-job-process-needs-review", "process-needs-review", "Accept or ignore pending Needs Review changes", cmdSystemJobRun), map[string]any{"systemJobId": processNeedsReviewSystemJobID, "action": "processNeedsReviewTransactions", "resolution": "accept", "transactionState": "open-needs-review"})), processNeedsReviewLong()),
+		withLong(withJobContract(withInput(withDefaults(adminCommandOperation("system-jobs", "system-job-reprocess-rollups", "reprocess-rollups", "Reprocess rollup-parent transactions for one wallet and date range", cmdSystemJobRun), map[string]any{"systemJobId": rollupSystemJobID, "action": "reprocessRollupParentTxns", "processNewTxns": true, "updateChildrenForExistingParent": false}))), reprocessRollupsLong()),
+		withInput(adminCommandOperation("system-jobs", "system-job-csv-categorize", "csv-categorize", "Start a previously uploaded categorization import", cmdRunImport)),
 
 		// Sync-coordinator jobs (wallet and connection syncs, rules runs, feeds): read-only status
 		withNotes(adminRESTOperation("sync-jobs", "sync-jobs-list", "list", "List the organization's sync-coordinator jobs with their latest run", http.MethodGet, "/v3/orgs/{org}/jobs"), "Filter with --query, e.g. walletId=ID, connectionId=ID, jobType=rules, status=failed, nestedRunsPerJobLimit=N, jobsLimit=N."),
@@ -109,22 +109,22 @@ func adminOperations() []adminOperation {
 		adminRESTOperation("sync-jobs", "sync-job-run-get", "run JOB_ID RUN_ID", "Get one job run's status, timing, error and statistics", http.MethodGet, "/v3/orgs/{org}/jobs/{jobId}/runs/{runId}"),
 
 		// Wallet administration
-		adminGraphQLOperation("wallets", "admin-wallets-list", "list", "List wallets and their administrative settings", gqlWalletsList),
-		adminGraphQLOperation("wallets", "wallet-balance-checks", "balance-checks", "List reconciliation state for every wallet", gqlWalletBalanceChecks),
+		adminCommandOperation("wallets", "admin-wallets-list", "list", "List wallets and their administrative settings", cmdWalletsList),
+		adminCommandOperation("wallets", "wallet-balance-checks", "balance-checks", "List reconciliation state for every wallet", cmdWalletBalanceChecks),
 		withService(adminRESTOperation("wallets", "wallet-balance-check-history", "balance-check-history WALLET_ID", "Get one wallet's balance-check history", http.MethodGet, "/orgs/{org}/wallets/{walletId}/balance-check-history"), orgreports.APIServicePlatform),
-		withInput(adminGraphQLOperation("wallets", "admin-wallet-update", "update WALLET_ID", "Update wallet name, defaults, mappings, roles, flags, or sync settings", gqlWalletUpdate, "walletId")),
+		withInput(adminCommandOperation("wallets", "admin-wallet-update", "update WALLET_ID", "Update wallet name, defaults, mappings, roles, flags, or sync settings", cmdWalletUpdate, "walletId")),
 		withService(withInput(adminRESTOperation("wallets", "admin-wallet-sync-settings", "sync-settings WALLET_ID", "Enable or disable user-controlled wallet syncing", http.MethodPatch, "/orgs/{org}/wallets/{walletId}")), orgreports.APIServicePlatform),
-		withDefaults(adminGraphQLOperation("wallets", "admin-wallet-delete", "delete WALLET_ID", "Delete a wallet and its transactions through the Admin workflow", gqlSystemJobRun, "walletId"), map[string]any{"systemJobId": "delete-wallet"}),
+		withDefaults(adminCommandOperation("wallets", "admin-wallet-delete", "delete WALLET_ID", "Delete a wallet and its transactions through the Admin workflow", cmdSystemJobRun, "walletId"), map[string]any{"systemJobId": "delete-wallet"}),
 
 		// Users and invitations
 		adminRESTOperation("users", "users-list", "list", "List organization users with aggregated roles and identities", http.MethodGet, "/v3/orgs/{org}/principals/aggregated"),
 		adminRESTOperation("users", "user-get", "get USER_ID", "Get one organization principal", http.MethodGet, "/v3/orgs/{org}/principals/{userId}"),
-		withInput(adminGraphQLOperation("users", "user-invite", "invite", "Invite a standard organization user", gqlInviteUser)),
+		withInput(adminCommandOperation("users", "user-invite", "invite", "Invite a standard organization user", cmdInviteUser)),
 		withInput(adminRESTOperation("users", "user-provision-saml", "provision-saml", "Provision a SAML user without an invitation", http.MethodPost, "/v2/orgs/{org}/users/provision-saml")),
-		withInput(adminGraphQLOperation("users", "user-update", "update USER_ID", "Update a user's organization role and asserted identity", gqlUpdateOrgUser, "userId")),
-		adminGraphQLOperation("users", "user-remove", "remove USER_ID", "Revoke a user's organization access", gqlRemoveOrgUser, "userId"),
-		adminGraphQLOperation("users", "invitations-list", "invitations", "List outstanding organization invitations", gqlInvitationsList),
-		adminGraphQLOperation("users", "invitation-cancel", "cancel-invitation INVITATION_ID", "Cancel an outstanding invitation", gqlCancelInvitation, "inviteId"),
+		withInput(adminCommandOperation("users", "user-update", "update USER_ID", "Update a user's organization role and asserted identity", cmdUpdateOrgUser, "userId")),
+		adminCommandOperation("users", "user-remove", "remove USER_ID", "Revoke a user's organization access", cmdRemoveOrgUser, "userId"),
+		adminCommandOperation("users", "invitations-list", "invitations", "List outstanding organization invitations", cmdInvitationsList),
+		adminCommandOperation("users", "invitation-cancel", "cancel-invitation INVITATION_ID", "Cancel an outstanding invitation", cmdCancelInvitation, "inviteId"),
 
 		// Roles
 		withFeature(adminRESTOperation("roles", "roles-list", "list", "List organization roles and permissions", http.MethodGet, "/v3/orgs/{org}/roles"), "advanced-rbac"),
@@ -140,9 +140,9 @@ func adminOperations() []adminOperation {
 		withFeature(withETag(adminRESTOperation("scim", "scim-disable", "disable", "Disable the organization's SCIM token", http.MethodDelete, "/v3/orgs/{org}/tokens/scim")), "scim"),
 
 		// API credentials
-		adminGraphQLOperation("api-keys", "api-keys-list", "list", "List organization API client IDs and permissions", gqlAPIKeysList),
-		withInput(adminGraphQLOperation("api-keys", "api-key-create", "create", "Create an API key and return its secret once", gqlAPIKeyCreate)),
-		adminGraphQLOperation("api-keys", "api-key-delete", "delete CLIENT_ID", "Delete an organization API key", gqlAPIKeyDelete, "clientId"),
+		adminCommandOperation("api-keys", "api-keys-list", "list", "List organization API client IDs and permissions", cmdAPIKeysList),
+		withInput(adminCommandOperation("api-keys", "api-key-create", "create", "Create an API key and return its secret once", cmdAPIKeyCreate)),
+		adminCommandOperation("api-keys", "api-key-delete", "delete CLIENT_ID", "Delete an organization API key", cmdAPIKeyDelete, "clientId"),
 
 		// Audit configuration
 		withFeature(adminRESTOperation("audit-config", "audit-config-get", "get", "Get audit categories and ignored actors", http.MethodGet, "/v3/orgs/{org}/audit-config"), "audit-log"),
@@ -187,7 +187,7 @@ func adminOperations() []adminOperation {
 	// Bind REST path arguments after construction. Keeping names beside paths
 	// makes path escaping deterministic and prevents accidental arbitrary URLs.
 	for index := range operations {
-		if operations[index].Protocol != adminREST {
+		if operations[index].Command != "" {
 			continue
 		}
 		operations[index].ArgumentNames = pathArgumentNames(operations[index].Path)
@@ -228,36 +228,59 @@ func stringContains(value, part string) bool {
 	return false
 }
 
-const gqlAccountingSetupGet = `query AdminAccountingSetup($orgId: ID!) { org(id: $orgId) { id accountingConfig { networkContactIds { blockchain contactId } defaultFeeCategoryId defaultFeeCategoryIds { blockchain categoryId } defaultAccountsPayableCategoryId defaultAccountsReceivableCategoryId allowTxnInference collapseAcrossWallets useTxnMemoForReconciliation } } }`
-const gqlAccountingSetupUpdate = `mutation AdminAccountingSetupUpdate($orgId: ID!, $networkContact: NetworkContactInput, $defaultFeeCategoryId: String, $defaultAccountsPayableCategoryId: String, $defaultAccountsReceivableCategoryId: String, $allowTxnInference: Boolean, $collapseAcrossWallets: Boolean, $networkContactIds: [NetworkContactInput], $defaultFeeCategoryIds: [NetworkFeeCategoryInput], $useTxnMemoForReconciliation: Boolean) { updateOrgAccountingConfig(orgId: $orgId, networkContact: $networkContact, defaultFeeCategoryId: $defaultFeeCategoryId, defaultAccountsPayableCategoryId: $defaultAccountsPayableCategoryId, defaultAccountsReceivableCategoryId: $defaultAccountsReceivableCategoryId, allowTxnInference: $allowTxnInference, collapseAcrossWallets: $collapseAcrossWallets, networkContactIds: $networkContactIds, defaultFeeCategoryIds: $defaultFeeCategoryIds, useTxnMemoForReconciliation: $useTxnMemoForReconciliation) { id accountingConfig { networkContactIds { blockchain contactId } defaultFeeCategoryId defaultFeeCategoryIds { blockchain categoryId } defaultAccountsPayableCategoryId defaultAccountsReceivableCategoryId allowTxnInference collapseAcrossWallets useTxnMemoForReconciliation } } }`
-const gqlConnectionsList = `query AdminConnections($orgId: ID!) { connections(orgId: $orgId, overrideCache: true) { id provider name accountCode feeAccountCode lastSyncSEC isSetupComplete isDisabled isDeleted isDefault status connectionSpecificFields syncStatus { status lastSyncCompletedSEC errors warnings isRunning } } }`
-const gqlConnectionCreate = `mutation AdminConnectionCreate($orgId: ID!, $create: CreateConnectionInput!) { createConnection(orgId: $orgId, create: $create) { success errors message } }`
-const gqlConnectionSetup = `mutation AdminConnectionSetup($orgId: ID!, $connectionId: ID!, $accountCode: String!, $feeAccountCode: String!, $newAccountCode: String, $newFeeAccountCode: String) { setupConnection(orgId: $orgId, connectionId: $connectionId, accountCode: $accountCode, feeAccountCode: $feeAccountCode, newAccountCode: $newAccountCode, newFeeAccountCode: $newFeeAccountCode) { success errors } }`
-const gqlConnectionSync = `mutation AdminConnectionSync($orgId: ID!, $connectionId: ID!) { syncConnection(orgId: $orgId, connectionId: $connectionId) { success errors } }`
-const gqlConnectionDisconnect = `mutation AdminConnectionDisconnect($orgId: ID!, $connectionId: ID!) { revokeToken(orgId: $orgId, connectionId: $connectionId) { success error } }`
-const gqlConnectionReconnect = `mutation AdminConnectionReconnect($orgId: ID!, $connectionId: ID!) { reconnectToken(orgId: $orgId, connectionId: $connectionId) { success error } }`
-const gqlConnectionUpdate = `mutation AdminConnectionUpdate($orgId: ID!, $connectionId: ID!, $accountCode: String, $feeAccountCode: String, $connectionSpecificFields: AccountingConnectionSpecificFields, $isDefault: Boolean, $isDisabled: Boolean, $name: String, $skipSyncStep: SkipSyncStep) { updateAccountingConnection(orgId: $orgId, connectionId: $connectionId, accountCode: $accountCode, feeAccountCode: $feeAccountCode, connectionSpecificFields: $connectionSpecificFields, isDefault: $isDefault, isDisabled: $isDisabled, name: $name, skipSyncStep: $skipSyncStep) { success error connectionId } }`
-const gqlUpdateConnectionCredentials = `mutation AdminConnectionCredentials($orgId: ID!, $connectionId: ID!, $credentials: String!) { updateConnectionTokenCredentials(orgId: $orgId, connectionId: $connectionId, credentials: $credentials) { success errors } }`
-const gqlSystemJobsList = `query AdminSystemJobs($orgId: ID!, $limit: Int, $paginationOption: String) { getSystemJobs(orgId: $orgId, limit: $limit, paginationOption: $paginationOption) { nextPageToken items { type id createdByUser { userId name email } cancelledByUser { userId name email } createdSEC statusUpdatedSEC startedSEC completedSEC status steps { id order status description startedSEC completedSEC successMessage errors } progress { numerator denominator units } name params { name value } errors } } }`
-const gqlSystemJobRun = `mutation AdminSystemJobRun($orgId: ID!, $systemJobId: String!, $action: String, $walletId: String, $startSEC: String, $endSEC: String, $dataSourceId: String, $transactionType: String, $allowReconciledModification: Boolean, $allowCategorizedModification: Boolean, $resolution: String, $transactionState: String, $updateChildrenForExistingParent: Boolean, $processNewTxns: Boolean, $matchCriteria: TransactionMatchCriteriaInput) { runSystemJob(orgId: $orgId, systemJobId: $systemJobId, action: $action, walletId: $walletId, startSEC: $startSEC, endSEC: $endSEC, dataSourceId: $dataSourceId, transactionType: $transactionType, allowReconciledModification: $allowReconciledModification, allowCategorizedModification: $allowCategorizedModification, resolution: $resolution, transactionState: $transactionState, updateChildrenForExistingParent: $updateChildrenForExistingParent, processNewTxns: $processNewTxns, matchCriteria: $matchCriteria) }`
-const gqlRunImport = `mutation AdminRunImport($orgId: ID!, $id: ID!) { runImport(orgId: $orgId, id: $id) }`
-const gqlWalletsList = `query AdminWallets($orgId: ID!) { wallets(orgId: $orgId, loadFairValue: false) { id connectionId exchangeConnectionId name description type deviceType address addresses path networkId enabledCoins groupId subsidiaryId accountingConnection defaultInflowContact defaultInflowCategory defaultOutflowContact defaultOutflowCategory defaultFeeContact defaultFeeCategory isBalanceMonitoringOnly isSyncEnabledSystem isSyncEnabledUser lastSuccessfulSyncSEC lastSuccessfulBalanceCheckSEC disabled metadata walletRoleId } }`
-const gqlWalletBalanceChecks = `query AdminWalletBalanceChecks($orgId: ID!) { wallets(orgId: $orgId, loadFairValue: false) { id name address addresses networkId lastSuccessfulBalanceCheckSEC latestBalanceCheck { metaSuccess results { totalFiatDelta totalFiatValue lineDeltas { ticker localValue localFiatValue remoteValue } } } } }`
-const gqlWalletUpdate = `mutation AdminWalletUpdate($orgId: ID!, $walletId: ID!, $name: String, $description: String, $addWallets: [String], $removeWallets: [String], $flags: WalletFlagsInput, $subsidiaryId: String, $accountingConnection: String, $defaultInflowContact: String, $defaultInflowCategory: String, $defaultOutflowContact: String, $defaultOutflowCategory: String, $defaultFeeContact: String, $defaultFeeCategory: String, $metadata: JSON, $walletRoleId: String, $disabled: Boolean, $remoteId: String) { updateWallet(orgId: $orgId, walletId: $walletId, name: $name, description: $description, addWallets: $addWallets, removeWallets: $removeWallets, flags: $flags, subsidiaryId: $subsidiaryId, accountingConnection: $accountingConnection, defaultInflowContact: $defaultInflowContact, defaultInflowCategory: $defaultInflowCategory, defaultOutflowContact: $defaultOutflowContact, defaultOutflowCategory: $defaultOutflowCategory, defaultFeeContact: $defaultFeeContact, defaultFeeCategory: $defaultFeeCategory, metadata: $metadata, walletRoleId: $walletRoleId, disabled: $disabled, remoteId: $remoteId) { id } }`
-const gqlInviteUser = `mutation AdminInviteUser($orgId: ID!, $invite: InviteInput!) { inviteUser(orgId: $orgId, invite: $invite) { success errors } }`
-const gqlUpdateOrgUser = `mutation AdminUpdateOrgUser($orgId: ID!, $userId: ID!, $orgUser: OrgUserInput!) { updateOrgUser(orgId: $orgId, userId: $userId, orgUser: $orgUser) { id } }`
-const gqlRemoveOrgUser = `mutation AdminRemoveOrgUser($orgId: ID!, $userId: ID!) { removeOrgUser(orgId: $orgId, userId: $userId) { success errors } }`
-const gqlInvitationsList = `query AdminInvitations($orgId: ID!) { org(id: $orgId) { id invites { id userName email byUserId } } }`
+const cmdAccountingSetupGet = "cli-accounting-setup-get"
+const cmdAccountingSetupUpdate = "cli-accounting-setup-update"
+const cmdConnectionsList = "cli-connections-list"
+const cmdConnectionCreate = "cli-connection-create"
+const cmdConnectionSetup = "cli-connection-setup"
+const cmdConnectionSync = "cli-connection-sync"
+const cmdConnectionDisconnect = "cli-connection-disconnect"
+const cmdConnectionReconnect = "cli-connection-reconnect"
+const cmdConnectionUpdate = "cli-connection-update"
+const cmdUpdateConnectionCredentials = "cli-update-connection-credentials"
+const cmdSystemJobsList = "cli-system-jobs-list"
+const cmdSystemJobRun = "cli-system-job-run"
+const cmdRunImport = "cli-run-import"
+const cmdWalletsList = "cli-wallets-list"
+const cmdWalletBalanceChecks = "cli-wallet-balance-checks"
+const cmdWalletUpdate = "cli-wallet-update"
+const cmdInviteUser = "cli-invite-user"
+const cmdUpdateOrgUser = "cli-update-org-user"
+const cmdRemoveOrgUser = "cli-remove-org-user"
+const cmdInvitationsList = "cli-invitations-list"
 
-// gqlCancelInvitation revokes a pending invitation as an admin of the path organization.
+// cmdCancelInvitation revokes a pending invitation as an admin of the path organization.
 // revokeInvitation is org-scoped (users:create on orgId) and refuses an invite of another
 // organization. declineInvitation, used before, is the invitee's own decline: it reports true even
 // when nothing was revoked, so a wrong id or a missing permission looked like success.
-const gqlCancelInvitation = `mutation AdminCancelInvitation($orgId: ID!, $inviteId: ID!) { revokeInvitation(orgId: $orgId, inviteId: $inviteId) }`
-const gqlAPIKeysList = `query AdminAPIKeys($orgId: ID!) { authTokens(orgId: $orgId) { clientId description permissions } }`
-const gqlAPIKeyCreate = `mutation AdminAPIKeyCreate($orgId: ID!, $description: String!, $permissions: [AuthTokenPermissions]!) { createAuthToken(orgId: $orgId, description: $description, permissions: $permissions) { clientId clientSecret } }`
-const gqlAPIKeyDelete = `mutation AdminAPIKeyDelete($orgId: ID!, $clientId: ID!) { deleteAuthToken(orgId: $orgId, clientId: $clientId) }`
+const cmdCancelInvitation = "cli-cancel-invitation"
+const cmdAPIKeysList = "cli-api-keys-list"
+const cmdAPIKeyCreate = "cli-api-key-create"
+const cmdAPIKeyDelete = "cli-api-key-delete"
 
-const gqlSystemJobRetry = `mutation AdminSystemJobRetry($orgId: ID!, $jobRunId: String!) { retrySystemJob(orgId: $orgId, jobRunId: $jobRunId) }`
-const gqlSystemJobResume = `mutation AdminSystemJobResume($orgId: ID!, $jobRunId: String!) { resumeSystemJob(orgId: $orgId, jobRunId: $jobRunId) { jobRunId status } }`
-const gqlSystemJobCancel = `mutation AdminSystemJobCancel($orgId: ID!, $jobRunId: String!) { cancelSystemJob(orgId: $orgId, jobRunId: $jobRunId) { jobRunId status } }`
+const cmdSystemJobRetry = "cli-system-job-retry"
+const cmdSystemJobResume = "cli-system-job-resume"
+const cmdSystemJobCancel = "cli-system-job-cancel"
+
+// POST is used for both reads and writes. New commands require confirmation
+// unless explicitly listed here as reads.
+func readOnlyAdminCommand(command string) bool {
+	switch command {
+	case cmdAccountingSetupGet,
+		cmdConnectionsList,
+		cmdSystemJobsList,
+		cmdWalletsList,
+		cmdWalletBalanceChecks,
+		cmdInvitationsList,
+		cmdAPIKeysList,
+		cmdPricingAvailableTokens,
+		cmdHistoricPrices,
+		cmdPricingRulesList,
+		cmdDefaultPricingRule,
+		cmdInventoriesList,
+		cmdInventoryGroupsList:
+		return true
+	default:
+		return false
+	}
+}

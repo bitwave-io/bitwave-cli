@@ -2,7 +2,6 @@ package orgreports
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,76 +11,6 @@ import (
 	"os"
 	"strings"
 )
-
-const importListFields = `
-  id status createdMS progress importErrors
-  createdByUser { userId name email }
-  rowErrorCount { validate run }
-  warningRowCount
-`
-
-const importsPageQuery = `query ImportsPage($orgId: ID!, $offset: Int, $limit: Int) {
-  importsPage(orgId: $orgId, offset: $offset, limit: $limit) {
-    items {` + importListFields + `}
-    total
-  }
-}`
-
-const importsQuery = `query Imports($orgId: ID!) {
-  imports(orgId: $orgId) {` + importListFields + `}
-}`
-
-const importStatusQuery = `query GetImport($orgId: ID!, $id: ID!) {
-  getImport(orgId: $orgId, id: $id) {
-    id status createdMS progress importErrors
-    createdByUser { userId name email }
-    rowErrorCount { validate run }
-    warningRowCount rowsImported rowsTotal
-  }
-}`
-
-const importStatusLegacyQuery = `query GetImport($orgId: ID!, $id: ID!) {
-  getImport(orgId: $orgId, id: $id) {
-    id status createdMS progress importErrors
-    createdByUser { userId name email }
-    rowErrorCount { validate run }
-    warningRowCount
-  }
-}`
-
-const createImportMutation = `mutation CreateImport($orgId: ID!) {
-  createImport(orgId: $orgId) { id fileUploadUrl }
-}`
-
-const validateImportMutation = `mutation ValidateImport($orgId: ID!, $id: ID!) {
-  validateImport(orgId: $orgId, id: $id)
-}`
-
-const runImportMutation = `mutation RunImport($orgId: ID!, $id: ID!) {
-  runImport(orgId: $orgId, id: $id)
-}`
-
-const importRowErrorsQuery = `query ImportRowErrors($orgId: ID!, $id: ID!, $stage: String, $offset: Int, $limit: Int) {
-  getImport(orgId: $orgId, id: $id) {
-    rowErrors(stage: $stage, offset: $offset, limit: $limit) {
-      rowIndex rowId stage errors
-    }
-  }
-}`
-
-const importPreviewQuery = `query ImportPreview($orgId: ID!, $id: ID!) {
-  getImport(orgId: $orgId, id: $id) {
-    id status
-    previewLines {
-      index errors hasErrors
-      data {
-        id blockchainId transactionType timeISO accountId
-        amount amountTicker cost costTicker fee feeTicker
-        contactId categoryId remoteContactId memo
-      }
-    }
-  }
-}`
 
 type ImportUserPointer struct {
 	UserID string `json:"userId"`
@@ -134,184 +63,95 @@ type ImportPreviewLine struct {
 
 func (c *Client) ImportsPage(ctx context.Context, orgID string, offset, limit int) (*ImportsPage, error) {
 	var response struct {
-		Data struct {
-			Page *ImportsPage `json:"importsPage"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Page *ImportsPage `json:"importsPage"`
 	}
-	err := c.importGraphQL(ctx, "ImportsPage", importsPageQuery, map[string]any{
-		"orgId": orgID, "offset": offset, "limit": limit,
-	}, &response)
-	if err == nil && response.Data.Page != nil {
-		return response.Data.Page, nil
-	}
-	// Match the web UI: older deployments without importsPage fall back to the
-	// full list and slice locally. Other failures must not trigger a heavier call.
-	if err == nil || !isImportSchemaCompatibilityError(err) {
-		if err == nil {
-			err = errors.New("importsPage response was empty")
-		}
+	if err := c.postCommand(ctx, orgID, "cli-imports-page-query", map[string]any{"offset": offset, "limit": limit}, &response); err != nil {
 		return nil, err
 	}
-	items, listErr := c.Imports(ctx, orgID)
-	if listErr != nil {
-		return nil, listErr
+	if response.Page == nil {
+		return nil, errors.New("importsPage response was empty")
 	}
-	if offset > len(items) {
-		offset = len(items)
-	}
-	end := offset + limit
-	if end > len(items) {
-		end = len(items)
-	}
-	return &ImportsPage{Items: items[offset:end], Total: len(items)}, nil
-}
-
-func (c *Client) Imports(ctx context.Context, orgID string) ([]ImportRecord, error) {
-	var response struct {
-		Data struct {
-			Imports []ImportRecord `json:"imports"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
-	}
-	if err := c.importGraphQL(ctx, "Imports", importsQuery, map[string]any{"orgId": orgID}, &response); err != nil {
-		return nil, err
-	}
-	return response.Data.Imports, nil
+	return response.Page, nil
 }
 
 func (c *Client) Import(ctx context.Context, orgID, importID string) (*ImportRecord, error) {
-	record, err := c.getImportWithQuery(ctx, orgID, importID, importStatusQuery)
-	if err != nil && isImportSchemaCompatibilityError(err) {
-		record, err = c.getImportWithQuery(ctx, orgID, importID, importStatusLegacyQuery)
-	}
-	return record, err
-}
-
-func (c *Client) getImportWithQuery(ctx context.Context, orgID, importID, query string) (*ImportRecord, error) {
 	var response struct {
-		Data struct {
-			Import *ImportRecord `json:"getImport"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Import *ImportRecord `json:"getImport"`
 	}
-	if err := c.importGraphQL(ctx, "GetImport", query, map[string]any{"orgId": orgID, "id": importID}, &response); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-import-status-query", map[string]any{"id": importID}, &response); err != nil {
 		return nil, err
 	}
-	if response.Data.Import == nil || response.Data.Import.ID == "" {
+	if response.Import == nil || response.Import.ID == "" {
 		return nil, fmt.Errorf("import %q was not found", importID)
 	}
-	return response.Data.Import, nil
+	return response.Import, nil
 }
 
 func (c *Client) CreateImport(ctx context.Context, orgID string) (*CreateImportResult, error) {
 	var response struct {
-		Data struct {
-			Import *CreateImportResult `json:"createImport"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Import *CreateImportResult `json:"createImport"`
 	}
-	if err := c.importGraphQL(ctx, "CreateImport", createImportMutation, map[string]any{"orgId": orgID}, &response); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-create-import-mutation", map[string]any{}, &response); err != nil {
 		return nil, err
 	}
-	if response.Data.Import == nil || response.Data.Import.ID == "" || response.Data.Import.FileUploadURL == "" {
+	if response.Import == nil || response.Import.ID == "" || response.Import.FileUploadURL == "" {
 		return nil, errors.New("create import response did not include an id and upload URL")
 	}
-	return response.Data.Import, nil
+	return response.Import, nil
 }
 
 func (c *Client) ValidateImport(ctx context.Context, orgID, importID string) error {
-	return c.importMutation(ctx, "ValidateImport", validateImportMutation, orgID, importID, "validateImport")
+	return c.importMutation(ctx, "cli-validate-import-mutation", orgID, importID, "validateImport")
 }
 
 func (c *Client) RunImport(ctx context.Context, orgID, importID string) error {
-	return c.importMutation(ctx, "RunImport", runImportMutation, orgID, importID, "runImport")
+	return c.importMutation(ctx, "cli-run-import-mutation", orgID, importID, "runImport")
 }
 
-func (c *Client) importMutation(ctx context.Context, operation, query, orgID, importID, field string) error {
-	var response struct {
-		Data   map[string]json.RawMessage `json:"data"`
-		Errors []graphQLError             `json:"errors"`
-	}
-	if err := c.importGraphQL(ctx, operation, query, map[string]any{"orgId": orgID, "id": importID}, &response); err != nil {
+func (c *Client) importMutation(ctx context.Context, command, orgID, importID, field string) error {
+	var result map[string]string
+	if err := c.postCommand(ctx, orgID, command, map[string]any{"id": importID}, &result); err != nil {
 		return err
 	}
-	value := response.Data[field]
-	if len(value) == 0 || string(value) == "null" {
-		return fmt.Errorf("%s response was empty", field)
+	if result[field] != importID || importID == "" {
+		return fmt.Errorf("%s response did not confirm the import id", field)
 	}
 	return nil
 }
 
 func (c *Client) ImportRowErrors(ctx context.Context, orgID, importID, stage string, offset, limit int) ([]ImportRowError, error) {
 	var response struct {
-		Data struct {
-			Import *struct {
-				RowErrors []ImportRowError `json:"rowErrors"`
-			} `json:"getImport"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Import *struct {
+			RowErrors []ImportRowError `json:"rowErrors"`
+		} `json:"getImport"`
 	}
-	variables := map[string]any{"orgId": orgID, "id": importID, "stage": stage, "offset": offset, "limit": limit}
-	if err := c.importGraphQL(ctx, "ImportRowErrors", importRowErrorsQuery, variables, &response); err != nil {
+	body := map[string]any{"id": importID, "stage": stage, "offset": offset, "limit": limit}
+	if err := c.postCommand(ctx, orgID, "cli-import-row-errors-query", body, &response); err != nil {
 		return nil, err
 	}
-	if response.Data.Import == nil {
+	if response.Import == nil {
 		return nil, fmt.Errorf("import %q was not found", importID)
 	}
-	return response.Data.Import.RowErrors, nil
+	return response.Import.RowErrors, nil
 }
 
 // ImportPreview exposes the legacy /import review rows. Temporal v2 imports
 // intentionally return an empty list because validation is their pre-commit review.
 func (c *Client) ImportPreview(ctx context.Context, orgID, importID string) (string, []ImportPreviewLine, error) {
 	var response struct {
-		Data struct {
-			Import *struct {
-				ID           string              `json:"id"`
-				Status       string              `json:"status"`
-				PreviewLines []ImportPreviewLine `json:"previewLines"`
-			} `json:"getImport"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		Import *struct {
+			ID           string              `json:"id"`
+			Status       string              `json:"status"`
+			PreviewLines []ImportPreviewLine `json:"previewLines"`
+		} `json:"getImport"`
 	}
-	if err := c.importGraphQL(ctx, "ImportPreview", importPreviewQuery, map[string]any{"orgId": orgID, "id": importID}, &response); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-import-preview-query", map[string]any{"id": importID}, &response); err != nil {
 		return "", nil, err
 	}
-	if response.Data.Import == nil {
+	if response.Import == nil {
 		return "", nil, fmt.Errorf("import %q was not found", importID)
 	}
-	return response.Data.Import.Status, response.Data.Import.PreviewLines, nil
-}
-
-func (c *Client) importGraphQL(ctx context.Context, operation, query string, variables map[string]any, dst any) error {
-	request := map[string]any{"operationName": operation, "query": query, "variables": variables}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return err
-	}
-	var envelope struct {
-		Errors []graphQLError `json:"errors"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return fmt.Errorf("decode %s errors: %w", operation, err)
-	}
-	if err := graphqlErrors(envelope.Errors); err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, dst); err != nil {
-		return fmt.Errorf("decode %s response: %w", operation, err)
-	}
-	return nil
-}
-
-func isImportSchemaCompatibilityError(err error) bool {
-	if err == nil {
-		return false
-	}
-	message := err.Error()
-	return strings.Contains(message, "Cannot query field") || strings.Contains(message, "Unknown field") ||
-		strings.Contains(message, "Unknown argument") || strings.Contains(message, "is not defined")
+	return response.Import.Status, response.Import.PreviewLines, nil
 }
 
 // UploadImportFile streams a CSV to the signed URL returned by CreateImport.

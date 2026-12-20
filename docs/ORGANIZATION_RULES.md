@@ -42,7 +42,6 @@ List options:
 --full               return complete Bitwave rule objects
 ```
 
-The reports GraphQL list schema does not expose a server-side text filter, so
 `--query` filters the returned rules locally. `get` uses the direct single-rule
 endpoint.
 
@@ -62,12 +61,17 @@ For create, exactly one top-level rule variant is required. Missing `disabled`
 is changed to `true`; creating an enabled rule requires explicit `--enabled`.
 All mutations require `--yes` and support `--dry-run`.
 
-Backend operations:
+Rule commands use `POST /v3/orgs/{orgId}/commands/{command}` with a JSON body.
 
-```text
-POST https://api4.bitwave.io/graphql-reports  # list
-POST https://api.bitwave.io/graphql           # create/update/status/delete
-```
+| Action | Command |
+| --- | --- |
+| List | `cli-rules-query` |
+| Get | `cli-rule-query` |
+| Page | `cli-rules-page-query` |
+| Create | `cli-create-rule-mutation` |
+| Update | `cli-update-rule-mutation` |
+| Set status | `cli-toggle-rule-mutation` |
+| Delete | `cli-delete-rule-mutation` |
 
 ## Validate and execute
 
@@ -89,10 +93,6 @@ flag. The result carries the job run id.
 ```text
 POST https://api.bitwave.io/v3/orgs/ORG_ID/jobs/api-svc-rules/rules-workflow/ORG_ID.rules-workflow/invoke?overrideHeartbeat=true
 ```
-
-The GraphQL `runRulesForOrg` mutation is no longer used: on some hosts it is
-served by a legacy api-svc with the rules engine disabled, which accepts the
-mutation and never runs anything.
 
 `bulk-run` runs enabled rules over an explicit, inclusive date range in the
 organization's timezone. `--from-date` is required: the server splits the

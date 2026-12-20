@@ -276,7 +276,7 @@ func newToggleRuleCmd(name string, disabled bool) *op.Definition {
 			if err != nil {
 				return mutationError(cmd, name+"-rule", f.jsonOutput, err)
 			}
-			preview := map[string]any{"operation": "ToggleRuleStatus", "variables": map[string]any{"orgId": orgID, "ruleId": args[0], "disabled": disabled}}
+			preview := commandPreview(orgID, "cli-toggle-rule-mutation", map[string]any{"ruleId": args[0], "disabled": disabled})
 			if f.dryRun {
 				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: name + "-rule", Organization: orgID, DryRun: true, Request: preview})
 			}
@@ -305,7 +305,7 @@ func newDeleteRuleCmd() *op.Definition {
 			if err != nil {
 				return mutationError(cmd, "delete-rule", f.jsonOutput, err)
 			}
-			preview := map[string]any{"operation": "DeleteRule", "variables": map[string]any{"orgId": orgID, "ruleId": args[0]}}
+			preview := commandPreview(orgID, "cli-delete-rule-mutation", map[string]any{"ruleId": args[0]})
 			if f.dryRun {
 				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: "delete-rule", Organization: orgID, DryRun: true, Request: preview})
 			}
@@ -438,7 +438,7 @@ func newCreateRawRuleCmd() *op.Definition {
 			if err != nil {
 				return mutationError(cmd, operation, f.jsonOutput, err)
 			}
-			preview := map[string]any{"method": "POST", "service": "rules GraphQL", "operation": "CreateRule", "variables": map[string]any{"orgId": orgID, "rule": rule}}
+			preview := commandPreview(orgID, "cli-create-rule-mutation", map[string]any{"rule": rule})
 			if f.dryRun {
 				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 			}
@@ -479,7 +479,7 @@ func newUpdateRawRuleCmd() *op.Definition {
 			if err != nil {
 				return mutationError(cmd, operation, f.jsonOutput, err)
 			}
-			preview := map[string]any{"operation": "UpdateRule", "variables": map[string]any{"orgId": orgID, "ruleId": args[0], "rule": rule}}
+			preview := commandPreview(orgID, "cli-update-rule-mutation", map[string]any{"ruleId": args[0], "rule": rule})
 			if f.dryRun {
 				return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 			}

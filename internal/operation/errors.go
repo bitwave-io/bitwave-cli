@@ -24,7 +24,7 @@ func (e *ValidationError) Error() string {
 // BatchError reports a batch mutation in which some items failed. Created and
 // Skipped count the items that did not fail; Failures holds each failed item's
 // error in input order and is reachable through errors.As (for example an
-// APIError or GraphQLError). Like those, the failure text is untrusted.
+// APIError). The failure text is untrusted.
 type BatchError struct {
 	Summary  string
 	Created  int

@@ -247,7 +247,7 @@ func runOrgWalletsAdd(cmd *op.Call, f orgWalletAddFlags) error {
 	for _, input := range inputs {
 		requests = append(requests, buildOrgWalletPayload(input))
 	}
-	preview := map[string]any{"method": "POST", "url": "organization GraphQL createWallet", "wallets": requests}
+	preview := map[string]any{"method": "POST", "path": orgreports.CommandPath(orgID, "cli-create-org-wallet-mutation"), "wallets": requests}
 	if f.dryRun {
 		return writeJSON(cmd.OutOrStdout(), mutationEnvelope{SchemaVersion: "1", Status: "preview", Operation: operation, Organization: orgID, DryRun: true, Request: preview})
 	}

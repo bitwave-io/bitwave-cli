@@ -8,21 +8,18 @@ import (
 	"testing"
 )
 
-func TestSystemJobCancellationUsesScopedGraphQLMutation(t *testing.T) {
+func TestSystemJobCancellationUsesScopedCommand(t *testing.T) {
 	calls := 0
 	options := Options{OrganizationID: "session-org", Token: "test-token", HTTPClient: &http.Client{Transport: contractTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		var body struct {
-			Query     string         `json:"query"`
-			Variables map[string]any `json:"variables"`
-		}
+		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(body.Query, "cancelSystemJob(orgId: $orgId, jobRunId: $jobRunId)") || body.Variables["orgId"] != "session-org" || body.Variables["jobRunId"] != "run-1" {
+		if r.URL.Path != "/v3/orgs/session-org/commands/cli-system-job-cancel" || len(body) != 1 || body["jobRunId"] != "run-1" {
 			t.Fatalf("wrong request: %+v", body)
 		}
-		return contractResponse(r, `{"data":{"cancelSystemJob":{"jobRunId":"run-1","status":"cancelled"}}}`), nil
+		return contractResponse(r, `{"cancelSystemJob":{"jobRunId":"run-1","status":"cancelled"}}`), nil
 	})}}
 	client := NewClient(options)
 	// JSON input cannot replace the authenticated org or positional job identifier.
@@ -69,7 +66,7 @@ func TestCancellationStatusIsLiftedToTheEnvelopeSoPendingIsNotMistakenForCancell
 		"alreadyFinished":       "nothing was cancelled",
 	}
 	for status, noteFragment := range cases {
-		out := cancelEnvelope(t, `{"data":{"cancelSystemJob":{"jobRunId":"run-1","status":"`+status+`"}}}`)
+		out := cancelEnvelope(t, `{"cancelSystemJob":{"jobRunId":"run-1","status":"`+status+`"}}`)
 		if out["status"] != "success" {
 			t.Fatalf("%s: the transport status is still success: %v", status, out)
 		}
@@ -83,7 +80,7 @@ func TestCancellationStatusIsLiftedToTheEnvelopeSoPendingIsNotMistakenForCancell
 }
 
 func TestUnrecognizedCancellationStatusIsNotLifted(t *testing.T) {
-	out := cancelEnvelope(t, `{"data":{"cancelSystemJob":{"jobRunId":"run-1","status":"somethingNew"}}}`)
+	out := cancelEnvelope(t, `{"cancelSystemJob":{"jobRunId":"run-1","status":"somethingNew"}}`)
 	if _, present := out["cancellationStatus"]; present {
 		t.Fatalf("an unknown status must be left in result for the caller, not asserted: %v", out)
 	}

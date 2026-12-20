@@ -11,21 +11,27 @@ import (
 	op "github.com/bitwave-io/bitwave-cli/internal/operation"
 )
 
-// hardCloseTestServer answers api-svc's GraphQL endpoint with reply and records
+// hardCloseTestServer answers api-svc's hard-close commands with reply and records
 // every request body it was sent.
 func hardCloseTestServer(t *testing.T, reply string) *[]map[string]any {
 	t.Helper()
 	var bodies []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
+		if r.Method != http.MethodPost || (r.URL.Path != "/v3/orgs/org-1/commands/cli-hard-close-get" && r.URL.Path != "/v3/orgs/org-1/commands/cli-update-org") {
 			http.NotFound(w, r)
 			return
 		}
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode GraphQL body: %v", err)
+			t.Errorf("decode command body: %v", err)
+		}
+		if _, read := body["allowCache"]; read != strings.HasSuffix(r.URL.Path, "/cli-hard-close-get") {
+			t.Errorf("request %s %v", r.URL.Path, body)
 		}
 		bodies = append(bodies, body)
+		if strings.HasPrefix(reply, `{"message":`) {
+			w.WriteHeader(http.StatusForbidden)
+		}
 		_, _ = w.Write([]byte(reply))
 	}))
 	t.Cleanup(server.Close)
@@ -46,7 +52,7 @@ func runCloseCommand(t *testing.T, args ...string) (string, error) {
 }
 
 func TestCloseHardCloseGetReportsTheLockedPeriod(t *testing.T) {
-	bodies := hardCloseTestServer(t, `{"data":{"org":{"id":"org-1","timezone":"America/New_York","cutoffTime":null,"hardCloseDate":"2026-09-30"}}}`)
+	bodies := hardCloseTestServer(t, `{"org":{"id":"org-1","timezone":"America/New_York","cutoffTime":null,"hardCloseDate":"2026-09-30"}}`)
 
 	out, err := runCloseCommand(t, "hard-close", "get", "--org", "org-1")
 	if err != nil {
@@ -70,18 +76,14 @@ func TestCloseHardCloseGetReportsTheLockedPeriod(t *testing.T) {
 	if len(*bodies) != 1 {
 		t.Fatalf("requests = %d, want 1", len(*bodies))
 	}
-	query, _ := (*bodies)[0]["query"].(string)
-	if !strings.Contains(query, "hardCloseDate") || graphqlMayWrite(query) {
-		t.Fatalf("query = %q, want a read of hardCloseDate", query)
-	}
-	variables := (*bodies)[0]["variables"].(map[string]any)
-	if variables["orgId"] != "org-1" || variables["allowCache"] != false {
-		t.Fatalf("variables = %v, want org-1 read uncached", variables)
+	body := (*bodies)[0]
+	if len(body) != 1 || body["allowCache"] != false {
+		t.Fatalf("body = %v, want org-1 read uncached", body)
 	}
 }
 
 func TestCloseHardCloseGetUsesTheAccountingDayCutoff(t *testing.T) {
-	hardCloseTestServer(t, `{"data":{"org":{"id":"org-1","timezone":"Asia/Singapore","cutoffTime":"16:00","hardCloseDate":"2026-06-30"}}}`)
+	hardCloseTestServer(t, `{"org":{"id":"org-1","timezone":"Asia/Singapore","cutoffTime":"16:00","hardCloseDate":"2026-06-30"}}`)
 
 	out, err := runCloseCommand(t, "hard-close", "get", "--org", "org-1")
 	if err != nil {
@@ -98,7 +100,7 @@ func TestCloseHardCloseGetUsesTheAccountingDayCutoff(t *testing.T) {
 }
 
 func TestCloseHardCloseGetReportsAnUnlockedOrganization(t *testing.T) {
-	hardCloseTestServer(t, `{"data":{"org":{"id":"org-1","timezone":"UTC","cutoffTime":null,"hardCloseDate":null}}}`)
+	hardCloseTestServer(t, `{"org":{"id":"org-1","timezone":"UTC","cutoffTime":null,"hardCloseDate":null}}`)
 
 	out, err := runCloseCommand(t, "hard-close", "get", "--org", "org-1")
 	if err != nil {
@@ -116,26 +118,25 @@ func TestCloseHardCloseGetReportsAnUnlockedOrganization(t *testing.T) {
 	}
 }
 
-func TestCloseHardCloseGetFailsOnAGraphQLError(t *testing.T) {
-	hardCloseTestServer(t, `{"errors":[{"message":"Forbidden"}],"data":{"org":null}}`)
+func TestCloseHardCloseGetFailsOnACommandError(t *testing.T) {
+	hardCloseTestServer(t, `{"message":"Forbidden"}`)
 
 	if _, err := runCloseCommand(t, "hard-close", "get", "--org", "org-1"); err == nil || !strings.Contains(err.Error(), "Forbidden") {
-		t.Fatalf("error = %v, want the GraphQL error", err)
+		t.Fatalf("error = %v, want the command error", err)
 	}
 }
 
 func TestCloseHardCloseGetFailsWhenTheOrganizationIsMissing(t *testing.T) {
-	hardCloseTestServer(t, `{"data":{"org":null}}`)
+	hardCloseTestServer(t, `{"org":null}`)
 
 	if _, err := runCloseCommand(t, "hard-close", "get", "--org", "org-1"); err == nil {
 		t.Fatal("a missing organization must not read as unlocked")
 	}
 }
 
-// api-svc refuses a lock over uncategorized transactions with a GraphQL error
-// on HTTP 200. The setter must fail rather than print it as a success.
+// The setter must report an HTTP refusal when uncategorized transactions block the lock.
 func TestCloseHardCloseSetFailsWhenApiSvcRefusesTheLock(t *testing.T) {
-	hardCloseTestServer(t, `{"errors":[{"message":"Cannot lock the period: 3 uncategorized transactions on or before 2026-09-30"}],"data":{"updateOrg":null}}`)
+	hardCloseTestServer(t, `{"message":"Cannot lock the period: 3 uncategorized transactions on or before 2026-09-30"}`)
 
 	_, err := runCloseCommand(t, "hard-close", "--org", "org-1", "--end-date", "2026-09-30", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "uncategorized transactions") {
@@ -143,15 +144,29 @@ func TestCloseHardCloseSetFailsWhenApiSvcRefusesTheLock(t *testing.T) {
 	}
 }
 
-func TestCloseHardCloseSetSendsTheDate(t *testing.T) {
-	bodies := hardCloseTestServer(t, `{"data":{"updateOrg":{"id":"org-1"}}}`)
+func TestCloseHardCloseSetNeedsAnOrganizationConfirmation(t *testing.T) {
+	for _, reply := range []string{"{}", `{"updateOrg":null}`, `{"updateOrg":{"id":"other-org"}}`} {
+		bodies := hardCloseTestServer(t, reply)
+		_, err := runCloseCommand(t, "hard-close", "--org", "org-1", "--end-date", "2026-09-30", "--yes")
+		if err == nil || !strings.Contains(err.Error(), "not confirmed") || len(*bodies) != 1 {
+			t.Fatalf("reply = %s, err = %v, requests = %d", reply, err, len(*bodies))
+		}
+	}
+}
 
-	if _, err := runCloseCommand(t, "hard-close", "--org", "org-1", "--end-date", "2026-09-30", "--yes"); err != nil {
+func TestCloseHardCloseSetSendsTheDate(t *testing.T) {
+	bodies := hardCloseTestServer(t, `{"updateOrg":{"id":"org-1"}}`)
+
+	out, err := runCloseCommand(t, "hard-close", "--org", "org-1", "--end-date", "2026-09-30", "--yes")
+	if err != nil {
 		t.Fatal(err)
 	}
-	variables := (*bodies)[0]["variables"].(map[string]any)
-	if variables["orgId"] != "org-1" || variables["hardCloseDate"] != "2026-09-30" {
-		t.Fatalf("variables = %v", variables)
+	if strings.TrimSpace(out) != `{"data":{"updateOrg":{"id":"org-1"}}}` {
+		t.Fatalf("unexpected CLI result %s", out)
+	}
+	body := (*bodies)[0]
+	if len(body) != 1 || body["hardCloseDate"] != "2026-09-30" {
+		t.Fatalf("body = %v", body)
 	}
 }
 

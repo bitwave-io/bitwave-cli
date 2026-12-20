@@ -78,19 +78,18 @@ type ReportRow struct {
 }
 
 type Client struct {
-	BaseURL          string
-	API2URL          string
-	TransactionsURL  string
-	RulesQueryURL    string
-	RulesMutationURL string
-	TokenResolver    func() (string, error)
-	HTTPClient       *http.Client
+	BaseURL         string
+	API2URL         string
+	TransactionsURL string
+	ReportsURL      string
+	AppURL          string
+	TokenResolver   func() (string, error)
+	HTTPClient      *http.Client
 }
 
 func New(baseURL string, tokenResolver func() (string, error)) *Client {
 	baseURL = strings.TrimRight(baseURL, "/")
-	rulesQueryURL := baseURL + "/graphql-reports"
-	rulesMutationURL := baseURL + "/graphql"
+	reportsURL := baseURL
 	api2URL := baseURL
 	// The transactions service (transactions.bitwave.io) was retired on
 	// 2026-10-19; the API gateway at the core base URL routes every path it
@@ -98,20 +97,38 @@ func New(baseURL string, tokenResolver func() (string, error)) *Client {
 	transactionsURL := baseURL
 	if parsed, err := url.Parse(baseURL); err == nil && parsed.Hostname() == "api.bitwave.io" {
 		api2URL = "https://api2.bitwave.io"
-		rulesQueryURL = "https://api4.bitwave.io/graphql-reports"
-		// Mutations stay on the gateway (baseURL + /graphql): it routes each one to
-		// the org's cluster by variables.orgId. api-app.bitwave.io was the Cloud Run
-		// bitwave-api service, which only held us-1 orgs and is being retired.
+		reportsURL = "https://api4.bitwave.io"
 	}
 	return &Client{
-		BaseURL:          baseURL,
-		API2URL:          api2URL,
-		TransactionsURL:  transactionsURL,
-		RulesQueryURL:    rulesQueryURL,
-		RulesMutationURL: rulesMutationURL,
-		TokenResolver:    tokenResolver,
-		HTTPClient:       &http.Client{Timeout: 60 * time.Second},
+		BaseURL:         baseURL,
+		API2URL:         api2URL,
+		TransactionsURL: transactionsURL,
+		ReportsURL:      reportsURL,
+		AppURL:          baseURL,
+		TokenResolver:   tokenResolver,
+		HTTPClient:      &http.Client{Timeout: 60 * time.Second},
 	}
+}
+
+// CommandPath is the org-scoped route shared by execution and dry-run previews.
+// The command is a fixed identifier chosen by the caller, never a user-supplied document.
+func CommandPath(orgID, command string) string {
+	return "/v3/orgs/" + url.PathEscape(orgID) + "/commands/" + command
+}
+
+func (c *Client) postCommand(ctx context.Context, orgID, command string, input, dst any) error {
+	data, err := c.RawRequest(ctx, APIServiceApp, http.MethodPost, CommandPath(orgID, command), input)
+	if err != nil {
+		return err
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || data[0] != '{' {
+		return fmt.Errorf("decode %s response: expected a JSON object", command)
+	}
+	if err := json.Unmarshal(data, dst); err != nil {
+		return fmt.Errorf("decode %s response: %w", command, err)
+	}
+	return nil
 }
 
 func (c *Client) StartBalance(ctx context.Context, orgID string, inputs []Input) (*Run, error) {

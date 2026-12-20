@@ -87,16 +87,15 @@ func adminOperationNamed(t *testing.T, name string) adminOperation {
 	return adminOperation{}
 }
 
-func graphQLRequestBody(t *testing.T, raw string) (string, map[string]any) {
+func checkCommand(t *testing.T, request platformRequest, name, key, value string) {
 	t.Helper()
-	var body struct {
-		Query     string         `json:"query"`
-		Variables map[string]any `json:"variables"`
+	var body map[string]any
+	if err := json.Unmarshal([]byte(request.Body), &body); err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(raw), &body); err != nil {
-		t.Fatalf("decode GraphQL body %q: %v", raw, err)
+	if request.Method != http.MethodPost || request.Path != "/v3/orgs/org-1/commands/"+name || len(body) != 1 || body[key] != value {
+		t.Fatalf("request = %#v", request)
 	}
-	return body.Query, body.Variables
 }
 
 // close invocation get must reach actions-svc through the only gateway route
@@ -130,26 +129,20 @@ func TestCloseInvocationGetUsesTheGatewayActionsInvocationRoute(t *testing.T) {
 // declineInvitation, which reports success even when nothing was revoked.
 func TestUsersCancelInvitationSendsOrgScopedRevokeInvitation(t *testing.T) {
 	platform := &recordingPlatform{answer: func(*http.Request) (int, string) {
-		return http.StatusOK, `{"data":{"revokeInvitation":true}}`
+		return http.StatusOK, `{"revokeInvitation":true}`
 	}}
 	definition := newAdminOperationCmd(adminOperationNamed(t, "invitation-cancel"))
 	if _, err := runDefinition(t, platform.runtime(t), definition, []string{"invite-9"}, []string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
-	query, variables := graphQLRequestBody(t, platform.only(t).Body)
-	if !strings.Contains(query, "revokeInvitation(orgId: $orgId, inviteId: $inviteId)") || strings.Contains(query, "declineInvitation") {
-		t.Fatalf("query = %s", query)
-	}
-	if variables["orgId"] != "org-1" || variables["inviteId"] != "invite-9" {
-		t.Fatalf("variables = %#v", variables)
-	}
+	checkCommand(t, platform.only(t), "cli-cancel-invitation", "inviteId", "invite-9")
 }
 
 // A refused revoke (another org's invitation, or no users:create) is a
-// GraphQL error and must surface as a failure, never as success.
+// command failure and must surface as a failure, never as success.
 func TestUsersCancelInvitationSurfacesARefusal(t *testing.T) {
 	platform := &recordingPlatform{answer: func(*http.Request) (int, string) {
-		return http.StatusOK, `{"data":null,"errors":[{"message":"Invite not found"}]}`
+		return http.StatusNotFound, `{"message":"Invite not found"}`
 	}}
 	definition := newAdminOperationCmd(adminOperationNamed(t, "invitation-cancel"))
 	_, err := runDefinition(t, platform.runtime(t), definition, []string{"invite-9"}, []string{"--yes"})
@@ -158,12 +151,23 @@ func TestUsersCancelInvitationSurfacesARefusal(t *testing.T) {
 	}
 }
 
-func TestSystemJobRetryAndResumeSendTheirMutations(t *testing.T) {
+func TestUnconfirmedSystemJobChangesLeaveOutcomeUnknown(t *testing.T) {
+	for _, name := range []string{"system-job-retry", "system-job-resume", "system-job-cancel"} {
+		platform := &recordingPlatform{answer: func(*http.Request) (int, string) { return http.StatusOK, "{}" }}
+		definition := newAdminOperationCmd(adminOperationNamed(t, name))
+		_, err := runDefinition(t, platform.runtime(t), definition, []string{"run-1"}, []string{"--yes"})
+		if err == nil || !strings.Contains(err.Error(), "outcome is unknown") || len(platform.requests) != 1 {
+			t.Fatalf("%s: err = %v, requests = %d", name, err, len(platform.requests))
+		}
+	}
+}
+
+func TestSystemJobRetryAndResumeSendTheirCommands(t *testing.T) {
 	cases := []struct {
-		name, field, answer string
+		name, answer string
 	}{
-		{"system-job-retry", "retrySystemJob(orgId: $orgId, jobRunId: $jobRunId)", `{"data":{"retrySystemJob":"run-2"}}`},
-		{"system-job-resume", "resumeSystemJob(orgId: $orgId, jobRunId: $jobRunId) { jobRunId status }", `{"data":{"resumeSystemJob":{"jobRunId":"run-1","status":"resumed"}}}`},
+		{"system-job-retry", `{"retrySystemJob":"run-2"}`},
+		{"system-job-resume", `{"resumeSystemJob":{"jobRunId":"run-1","status":"resumed"}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -173,13 +177,7 @@ func TestSystemJobRetryAndResumeSendTheirMutations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			query, variables := graphQLRequestBody(t, platform.only(t).Body)
-			if !strings.HasPrefix(strings.TrimSpace(query), "mutation") || !strings.Contains(query, tc.field) {
-				t.Fatalf("query = %s", query)
-			}
-			if variables["orgId"] != "org-1" || variables["jobRunId"] != "run-1" {
-				t.Fatalf("variables = %#v", variables)
-			}
+			checkCommand(t, platform.only(t), "cli-"+tc.name, "jobRunId", "run-1")
 			if !strings.Contains(output, "run-") {
 				t.Fatalf("output = %q", output)
 			}

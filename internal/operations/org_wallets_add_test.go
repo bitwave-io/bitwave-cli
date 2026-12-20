@@ -36,16 +36,17 @@ func (f *fakeOrgAPI) transport(t *testing.T) http.RoundTripper {
 			return reply(f.existing)
 		case r.Method == http.MethodGet && r.URL.Path == "/orgs/org-1/subsidiaries":
 			return reply(f.subsidiaries)
-		case r.Method == http.MethodPost && r.URL.Path == "/graphql":
+		case r.Method == http.MethodPost && r.URL.Path == "/v3/orgs/org-1/commands/cli-create-org-wallet-mutation":
 			var request struct {
-				Variables struct {
-					Wallet map[string]any `json:"wallet"`
-				} `json:"variables"`
+				Wallet map[string]any `json:"wallet"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				return nil, err
 			}
-			f.created = append(f.created, request.Variables.Wallet)
+			f.created = append(f.created, request.Wallet)
+			if strings.HasPrefix(f.createReply, `{"message":`) {
+				return jsonResponse(r, http.StatusBadRequest, f.createReply), nil
+			}
 			return reply(f.createReply)
 		}
 		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -53,7 +54,7 @@ func (f *fakeOrgAPI) transport(t *testing.T) http.RoundTripper {
 	})
 }
 
-const createdWallet = `{"data":{"createWallet":{"id":"w-1","name":"x","networkId":"eth"}}}`
+const createdWallet = `{"createWallet":{"id":"w-1","name":"x","networkId":"eth"}}`
 
 func newFakeOrgAPI() *fakeOrgAPI {
 	return &fakeOrgAPI{existing: `{"items":[]}`, subsidiaries: `[]`, createReply: createdWallet}
@@ -217,17 +218,17 @@ func TestWalletAddLocalRefusalsAreValidationErrors(t *testing.T) {
 
 func TestWalletAddBackendRefusalIsReturnedTyped(t *testing.T) {
 	api := newFakeOrgAPI()
-	api.createReply = `{"data":{"createWallet":null},"errors":[{"message":"Wallet must have subsidiary specified for org org-1"}]}`
+	api.createReply = `{"message":"Wallet must have subsidiary specified for org org-1"}`
 	out, err := runWalletsAdd(t, api, "--name", "Treasury", "--network", "eth", "--address", testWalletAddress, "--yes")
 	var batch *op.BatchError
 	if !errors.As(err, &batch) || batch.Created != 0 || batch.Skipped != 0 || len(batch.Failures) != 1 {
 		t.Fatalf("err = %#v", err)
 	}
-	var refusal *apierr.GraphQLError
-	if !errors.As(err, &refusal) || len(refusal.Messages) != 1 || refusal.Messages[0] != "Wallet must have subsidiary specified for org org-1" {
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusBadRequest || refusal.Detail != "Wallet must have subsidiary specified for org org-1" {
 		t.Fatalf("err = %#v", err)
 	}
-	if err.Error() != "organization wallets: 0 created, 0 skipped, 1 failed; first failure: GraphQL: Wallet must have subsidiary specified for org org-1" {
+	if !strings.HasPrefix(err.Error(), "organization wallets: 0 created, 0 skipped, 1 failed; first failure:") || !strings.Contains(err.Error(), refusal.Detail) {
 		t.Fatalf("err = %q", err.Error())
 	}
 	if !strings.Contains(out, `"status": "partial_failure"`) {

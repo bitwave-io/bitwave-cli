@@ -461,8 +461,9 @@ bitwave --quiet transaction create internal-transfer \
   --dry-run --json
 ```
 
-Internal transfers use Bitwave's atomic `CreateInternalTransfer` GraphQL
-mutation at `POST /graphql`. The CLI resolves exact wallet names to IDs and
+Internal transfers use the atomic command
+`POST /v3/orgs/{orgId}/commands/cli-create-internal-transfer`.
+The CLI resolves exact wallet names to IDs and
 rejects a transfer whose source and destination resolve to the same wallet.
 
 After the user reviews a preview, execute the identical command with

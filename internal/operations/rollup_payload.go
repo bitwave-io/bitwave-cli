@@ -74,7 +74,7 @@ func systemJobContract(systemJobID string) *op.Payload {
 // is what will be sent: the operation's defaults overlaid with the caller's input, minus the job selector. The
 // action is checked only by contracts that declare it (bulk-transaction); other jobs ignore it.
 func adminPayloadFor(operation adminOperation, input map[string]any) (*op.Payload, map[string]any) {
-	if operation.Document != gqlSystemJobRun {
+	if operation.Command != cmdSystemJobRun {
 		return operation.Payload, input
 	}
 	jobID, _ := operation.Defaults["systemJobId"].(string)
@@ -101,7 +101,7 @@ func adminPayloadFor(operation adminOperation, input map[string]any) (*op.Payloa
 // rejectJobOverride stops --data from changing which job a fixed-job operation runs. `run` is the only
 // operation that chooses its job.
 func rejectJobOverride(operation adminOperation, input map[string]any) error {
-	if operation.Document != gqlSystemJobRun || operation.Defaults["systemJobId"] == nil {
+	if operation.Command != cmdSystemJobRun || operation.Defaults["systemJobId"] == nil {
 		return nil
 	}
 	if value, sent := input["systemJobId"]; sent && value != operation.Defaults["systemJobId"] {

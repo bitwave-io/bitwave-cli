@@ -279,31 +279,19 @@ func (c *Client) CreateTransactions(ctx context.Context, orgID string, input []C
 }
 
 func (c *Client) CreateInternalTransfer(ctx context.Context, orgID string, input InternalTransferInput) (json.RawMessage, error) {
-	request := map[string]any{
-		"query":     `mutation CreateInternalTransfer($orgId: ID!, $input: CreateInternalTransferInput!) { createInternalTransfer(orgId: $orgId, input: $input) { id } }`,
-		"variables": map[string]any{"orgId": orgID, "input": input},
+	var result struct {
+		Transfer struct {
+			ID string `json:"id"`
+		} `json:"createInternalTransfer"`
 	}
-	data, err := c.do(ctx, http.MethodPost, "/graphql", request)
-	if err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-create-internal-transfer", map[string]any{"input": input}, &result); err != nil {
 		return nil, err
 	}
-	var response struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+	if result.Transfer.ID == "" {
+		return nil, fmt.Errorf("internal transfer response did not include a transaction id")
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode GraphQL response: %w", err)
-	}
-	if len(response.Errors) > 0 {
-		messages := make([]string, 0, len(response.Errors))
-		for _, item := range response.Errors {
-			messages = append(messages, item.Message)
-		}
-		return nil, fmt.Errorf("create internal transfer: %s", strings.Join(messages, "; "))
-	}
-	return json.RawMessage(data), nil
+	// Preserve the CLI's data.createInternalTransfer response.
+	return json.Marshal(map[string]any{"data": result})
 }
 
 func (c *Client) BulkUpdateTransactionState(ctx context.Context, orgID string, input BulkStateRequest) (*BulkStateResponse, error) {
@@ -502,117 +490,61 @@ func (c *Client) CreateChartAccount(ctx context.Context, orgID string, input Cre
 }
 
 func (c *Client) CreateContact(ctx context.Context, orgID string, input CreateContactInput) (string, error) {
-	request := map[string]any{
-		"operationName": "CreateContact",
-		"query":         `mutation CreateContact($orgId: ID!, $contact: CreateContactInput!) { createContact(orgId: $orgId, contact: $contact) }`,
-		"variables":     map[string]any{"orgId": orgID, "contact": input},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return "", err
-	}
 	var response struct {
-		Data struct {
-			CreateContact string `json:"createContact"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		CreateContact string `json:"createContact"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return "", fmt.Errorf("decode create contact response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-create-contact", map[string]any{"contact": input}, &response); err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(response.Data.CreateContact) == "" {
+	if strings.TrimSpace(response.CreateContact) == "" {
 		return "", fmt.Errorf("create contact returned an empty id")
 	}
-	return response.Data.CreateContact, nil
+	return response.CreateContact, nil
 }
 
 func (c *Client) UpdateContact(ctx context.Context, orgID string, input json.RawMessage) (json.RawMessage, error) {
-	request := map[string]any{
-		"operationName": "UpdateContact",
-		"query":         `mutation UpdateContact($orgId: ID!, $contact: UpdateContactInput!) { updateContact(orgId: $orgId, contact: $contact) { id name enabled defaultExpenseCategoryId defaultRevenueCategoryId accountingConnectionId } }`,
-		"variables":     map[string]any{"orgId": orgID, "contact": input},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			UpdateContact json.RawMessage `json:"updateContact"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		UpdateContact json.RawMessage `json:"updateContact"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode update contact response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-update-contact", map[string]any{"contact": input}, &response); err != nil {
 		return nil, err
 	}
-	if len(response.Data.UpdateContact) == 0 || string(response.Data.UpdateContact) == "null" {
+	if len(response.UpdateContact) == 0 || string(response.UpdateContact) == "null" {
 		return nil, fmt.Errorf("update contact returned no contact")
 	}
-	return response.Data.UpdateContact, nil
+	return response.UpdateContact, nil
 }
 
 func (c *Client) DisableContacts(ctx context.Context, orgID string) error {
-	return c.runSuccessMutation(ctx, "DisableContacts", `mutation DisableContacts($orgId: ID!) { disableContacts(orgId: $orgId) { success } }`, orgID, "disableContacts")
+	return c.runSuccessCommand(ctx, "cli-disable-contacts", orgID, "disableContacts")
 }
 
 func (c *Client) UpdateCategoryEnabled(ctx context.Context, orgID, categoryID string, enabled bool) (json.RawMessage, error) {
-	request := map[string]any{
-		"operationName": "UpdateCategory",
-		"query":         `mutation UpdateCategory($orgId: ID!, $id: ID!, $enabled: Boolean!) { updateCategory(orgId: $orgId, id: $id, enabled: $enabled) { id name enabled } }`,
-		"variables":     map[string]any{"orgId": orgID, "id": categoryID, "enabled": enabled},
-	}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return nil, err
-	}
 	var response struct {
-		Data struct {
-			UpdateCategory json.RawMessage `json:"updateCategory"`
-		} `json:"data"`
-		Errors []graphQLError `json:"errors"`
+		UpdateCategory json.RawMessage `json:"updateCategory"`
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return nil, fmt.Errorf("decode update category response: %w", err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+	if err := c.postCommand(ctx, orgID, "cli-update-category", map[string]any{"id": categoryID, "enabled": enabled}, &response); err != nil {
 		return nil, err
 	}
-	if len(response.Data.UpdateCategory) == 0 || string(response.Data.UpdateCategory) == "null" {
+	if len(response.UpdateCategory) == 0 || string(response.UpdateCategory) == "null" {
 		return nil, fmt.Errorf("update category returned no category")
 	}
-	return response.Data.UpdateCategory, nil
+	return response.UpdateCategory, nil
 }
 
 func (c *Client) DisableCategories(ctx context.Context, orgID string) error {
-	return c.runSuccessMutation(ctx, "DisableCategories", `mutation DisableCategories($orgId: ID!) { disableCategories(orgId: $orgId) { success } }`, orgID, "disableCategories")
+	return c.runSuccessCommand(ctx, "cli-disable-categories", orgID, "disableCategories")
 }
 
-func (c *Client) runSuccessMutation(ctx context.Context, operation, query, orgID, field string) error {
-	request := map[string]any{"operationName": operation, "query": query, "variables": map[string]any{"orgId": orgID}}
-	data, err := c.doEndpoint(ctx, http.MethodPost, c.RulesMutationURL, request, true)
-	if err != nil {
-		return err
-	}
-	var response struct {
-		Data   map[string]json.RawMessage `json:"data"`
-		Errors []graphQLError             `json:"errors"`
-	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		return fmt.Errorf("decode %s response: %w", operation, err)
-	}
-	if err := graphqlErrors(response.Errors); err != nil {
+func (c *Client) runSuccessCommand(ctx context.Context, operation, orgID, field string) error {
+	var response map[string]json.RawMessage
+	if err := c.postCommand(ctx, orgID, operation, map[string]any{}, &response); err != nil {
 		return err
 	}
 	var result struct {
 		Success bool `json:"success"`
 	}
-	if err := json.Unmarshal(response.Data[field], &result); err != nil {
+	if err := json.Unmarshal(response[field], &result); err != nil {
 		return fmt.Errorf("decode %s result: %w", operation, err)
 	}
 	if !result.Success {
