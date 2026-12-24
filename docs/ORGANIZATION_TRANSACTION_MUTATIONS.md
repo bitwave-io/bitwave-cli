@@ -149,6 +149,26 @@ the CLI polls:
 GET /v3/orgs/{orgId}/transactions/bulk-state/{workflowId}
 ```
 
+## Uncategorize
+
+Remove the saved category, contact and accounting details from up to 100
+chosen transactions, returning them to Uncategorized:
+
+```bash
+bitwave --quiet transaction uncategorize TXN_ID_1 TXN_ID_2 \
+  --org ORG_ID --dry-run --json
+```
+
+Execute with `--yes --json` in place of `--dry-run --json`. This calls the
+`uncategorizeTransactions` GraphQL mutation at `POST /graphql`, the one the
+Transactions page uses.
+
+The server settles each transaction on its own. When it refuses some of them
+(for example in a closed period), the command fails with the reason and the
+others may already be uncategorized: read the transactions back before trying
+again. To uncategorize everything matching a wallet and dates instead, use
+`bitwave org admin system-jobs uncategorize`.
+
 ## Duplicates
 
 ```bash
